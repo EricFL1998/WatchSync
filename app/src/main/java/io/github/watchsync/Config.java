@@ -143,11 +143,6 @@ final class Config {
         return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 40_200L;
     }
 
-    static boolean samsungHealthSupported(PackageInfo info) {
-        return signed(info, SAMSUNG_HEALTH_SIGNER) && info.getLongVersionCode() == 7_010_053L
-            && "7.1.0.053".equals(info.versionName);
-    }
-
     static boolean trustedForSync(PackageInfo info, String expectedPackage) {
         return info != null && trustedForSync(expectedPackage, info.packageName, fingerprint(info));
     }

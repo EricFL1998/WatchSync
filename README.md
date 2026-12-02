@@ -115,7 +115,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ### 三星健康增强
 
-**健康 → 三星健康增强** 包含 SHM Unlocker 与本地功能地区。地区功能适配三星原签名的 **三星健康 7.1.0.053 国际版**。把 `com.sec.android.app.shealth` 加入作用域，选择地区后重启三星健康。改动只用于本地功能的 CSC 和 MCC。三星账号地区、开发者密钥、SDK 校验和授权仍采用三星健康自己的流程。 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123)
+**健康 → 三星健康增强** 包含 SHM Unlocker 与本地功能地区。地区功能适配三星原厂签名的三星健康，各版本的支持情况取决于应用内部接口。把 `com.sec.android.app.shealth` 加入作用域，选择地区后重启三星健康。改动只用于本地功能的 CSC 和 MCC。三星账号地区、开发者密钥、SDK 校验和授权仍采用三星健康自己的流程。 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123)
 
 ## 配对健康检查
 

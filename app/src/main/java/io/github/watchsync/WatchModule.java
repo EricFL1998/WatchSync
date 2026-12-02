@@ -106,11 +106,9 @@ public final class WatchModule extends XposedModule {
         if (Config.SAMSUNG_HEALTH.equals(pkg)) {
             if (!samsungHealthHooked) {
                 samsungHealthHooked = true;
-                if (pkg.equals(processName) && Config.samsungHealthSupported(info)) {
-                    installFeature("Samsung Health local feature region", () -> SamsungHealthRegion.install(this, loader, prefs));
-                }
                 if (Config.trustedForSync(info, Config.SAMSUNG_HEALTH)) {
                     if (pkg.equals(processName)) {
+                        installFeature("Samsung Health local feature region", () -> SamsungHealthRegion.install(this, loader, prefs));
                         installFeature("Samsung Health history", () -> SamsungHealthHistory.install((Application) app, loader, prefs));
                     } else {
                         installFeature("Samsung Health wearable import", () -> SamsungHealthHistory.installLive(this, (Application) app, loader, prefs));

@@ -171,8 +171,7 @@ class MainActivity : ComponentActivity() {
         val hasXiaomiHealthScope = binding?.scope?.contains(Config.XIAOMI_HEALTH) == true
         val xiaomiHealthReady = hasXiaomiHealthScope && Config.trustedForSync(xiaomiHealth, Config.XIAOMI_HEALTH)
         val samsungHealthScoped = binding?.scope?.contains(Config.SAMSUNG_HEALTH) == true
-        val samsungHealthSupported = Config.samsungHealthSupported(samsungHealth)
-        val samsungHealthDataSupported = Config.trustedForSync(samsungHealth, Config.SAMSUNG_HEALTH)
+        val samsungHealthTrusted = Config.trustedForSync(samsungHealth, Config.SAMSUNG_HEALTH)
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
         val hyperModesSleepEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_SLEEP, false) } == true
@@ -183,8 +182,8 @@ class MainActivity : ComponentActivity() {
                 updateWatchDndPermission(preferences)
                 updateWeatherPermission(preferences)
                 configureHealthData(preferences.getBoolean(Config.XIAOMI_HEALTH_DATA, false)
-                    && xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
-                configureScaleExport(preferences, xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
+                    && xiaomiHealthReady && samsungHealthTrusted && samsungHealthScoped)
+                configureScaleExport(preferences, xiaomiHealthReady && samsungHealthTrusted && samsungHealthScoped)
             }
             while (true) {
                 val hyperModes = if (hyperModesSleepEnabled && hyperModesInstalled) withContext(Dispatchers.IO) {
@@ -623,7 +622,7 @@ class MainActivity : ComponentActivity() {
                                 getString(R.string.xiaomi_health_indicator_summary), available = xiaomiHealthReady)
                             BasicComponent(title = connection.title, summary = connection.detail)
                             val healthVisible = pagerState.settledPage == page
-                            val samsungHealthReady = samsungHealthDataSupported && samsungHealthScoped
+                            val samsungHealthReady = samsungHealthTrusted && samsungHealthScoped
                             HealthDataSettings(preferences, xiaomiHealthReady, samsungHealthReady, healthVisible)
                             ScaleExportSettings(preferences, xiaomiHealthReady, samsungHealthReady, healthVisible)
                         }
@@ -641,10 +640,11 @@ class MainActivity : ComponentActivity() {
                                     !Config.signed(health, Config.SAMSUNG_SIGNER) -> getString(R.string.shm_build)
                                     else -> getString(R.string.shm_summary)
                                 }, available = Config.signed(health, Config.SAMSUNG_SIGNER) && hasHealthScope)
-                            val regionReady = samsungHealthSupported && samsungHealthScoped
+                            val regionReady = samsungHealthTrusted && samsungHealthScoped
                             Feature(preferences, Config.SHEALTH_REGION, getString(R.string.shealth_region),
                                 when {
-                                    !samsungHealthSupported -> getString(R.string.shealth_region_build)
+                                    samsungHealth == null -> getString(R.string.package_missing)
+                                    !samsungHealthTrusted -> getString(R.string.original_app_required)
                                     !samsungHealthScoped -> getString(R.string.shealth_region_scope)
                                     else -> getString(R.string.shealth_region_summary)
                                 }, available = regionReady)

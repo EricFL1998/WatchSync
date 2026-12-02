@@ -137,7 +137,7 @@ On the third tab, select **Phone security → Open Extend Unlock**. Watch Sync o
 
 ## Samsung Health tweaks
 
-**Health → Samsung Health tweaks** contains the separate **SHM Unlocker** and **Local feature region** switches. To set a local feature region, select Samsung Health (`com.sec.android.app.shealth`) in LSPosed, enable the regional setting and choose a region. Restart Samsung Health after setup or a region change. This targets Samsung Health `7.1.0.053` Global with a Samsung release signature.
+**Health → Samsung Health tweaks** contains the separate **SHM Unlocker** and **Local feature region** switches. To set a local feature region, select Samsung Health (`com.sec.android.app.shealth`) in LSPosed, enable the regional setting and choose a region. Restart Samsung Health after setup or a region change. The setting accepts Samsung Health with the original Samsung signature. Hook compatibility depends on the app’s internal API.
 
 The optional override covers the app’s local feature CSC and MCC reads. Samsung account country, developer-key verification, SDK access checks, and consent continue through Samsung Health. The adaptation uses [SHealth Tweak 2.0.0](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) under the MIT license. The original license is bundled with the source and APK.
 

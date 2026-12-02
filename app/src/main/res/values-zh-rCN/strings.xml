@@ -204,7 +204,6 @@
     <string name="camera_stage_shutter">快门请求</string>
     <string name="samsung_health_tweaks">三星健康增强</string>
     <string name="shealth_region">本地功能地区</string>
-    <string name="shealth_region_build">需要三星健康 7.1.0.053 国际版。</string>
     <string name="shealth_region_scope">在 LSPosed 中勾选三星健康，然后重启三星健康。</string>
     <string name="shealth_region_summary">选择部分三星健康功能使用的地区。重新打开三星健康以刷新缓存设置。</string>
     <string name="shealth_region_country">功能地区</string>

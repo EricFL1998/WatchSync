@@ -206,7 +206,6 @@
     <string name="camera_stage_shutter">Shutter request</string>
     <string name="samsung_health_tweaks">Samsung Health tweaks</string>
     <string name="shealth_region">Local feature region</string>
-    <string name="shealth_region_build">Requires Samsung Health 7.1.0.053 Global.</string>
     <string name="shealth_region_scope">Enable Samsung Health in LSPosed and restart Samsung Health.</string>
     <string name="shealth_region_summary">Choose the region used by some Samsung Health features. Reopen Samsung Health to refresh cached settings.</string>
     <string name="shealth_region_country">Feature region</string>
