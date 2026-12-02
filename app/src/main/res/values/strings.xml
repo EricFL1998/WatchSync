@@ -13,7 +13,7 @@
     <string name="watch_plugin">Galaxy Watch plugin</string>
     <string name="version_scope">%1$s · Scope enabled</string>
     <string name="enable_watch_scope">Select the Galaxy Watch plugin in the module’s LSPosed scope.</string>
-    <string name="unsupported_build">Unsupported build %1$s</string>
+    <string name="original_app_required">Install the original, manufacturer-signed app.</string>
     <string name="unified_detected">Unified plugin detected. Native sync requires the supported Galaxy Watch plugin.</string>
     <string name="pair_to_install">Pair through Galaxy Wearable to install the plugin.</string>
     <string name="xiaomi_clock">Xiaomi Clock</string>
@@ -46,7 +46,7 @@
     <string name="calendar_summary">Events, reminders and alerts</string>
     <string name="xiaomi_shifts">Xiaomi work shifts</string>
     <string name="xiaomi_shifts_summary">Show the next 90 days of scheduled shifts in a separate calendar. Edit the cycle in Xiaomi Calendar.</string>
-    <string name="xiaomi_shifts_build">Requires Xiaomi Calendar 18.0.2.5.</string>
+    <string name="xiaomi_shifts_build">Install the original, Xiaomi-signed Calendar app.</string>
     <string name="xiaomi_shifts_scope">Enable Xiaomi Calendar in LSPosed and reopen it.</string>
     <string name="xiaomi_shifts_permissions">Allow Xiaomi Calendar to read and write calendars.</string>
     <string name="xiaomi_shifts_events">Enable Events &amp; reminders first.</string>
@@ -77,7 +77,7 @@
     <string name="todos">To-dos</string>
     <string name="todos_summary">Show simple Xiaomi Notes to-dos in the watch Reminder app. Experimental.</string>
     <string name="todos_scope">Enable Xiaomi Notes in LSPosed, then restart Notes and the watch plugin.</string>
-    <string name="todos_unsupported">Requires the supported Xiaomi Notes 3.3.4.1 build.</string>
+    <string name="todos_unsupported">Install the original, Xiaomi-signed Notes app.</string>
     <string name="todos_writes">Allow watch to-dos to change Notes</string>
     <string name="todos_writes_summary">Allow the watch to create, edit, complete or delete linked to-dos in Xiaomi Notes.</string>
     <string name="todos_open_notes">Open Xiaomi Notes</string>
@@ -94,7 +94,7 @@
     <string name="setup_needed">Setup needed</string>
     <string name="setup_needed_summary">Enable the module in LSPosed to check the watch.</string>
     <string name="watch_unavailable">Watch status unavailable</string>
-    <string name="watch_unavailable_summary">Pair through Galaxy Wearable and check the plugin version.</string>
+    <string name="watch_unavailable_summary">Pair through Galaxy Wearable and check that the original Samsung-signed plugin is installed.</string>
     <string name="plugin_scope_needed">Plugin scope needed</string>
     <string name="plugin_scope_needed_summary">Select the Galaxy Watch plugin in LSPosed.</string>
     <string name="waiting_plugin">Waiting for the plugin</string>
@@ -134,7 +134,7 @@
     <string name="system_apps_summary">Weather sync and watch recording import</string>
     <string name="xiaomi_weather">Xiaomi Weather preview · Beta</string>
     <string name="xiaomi_weather_summary">Checks that saved cities and forecasts can be prepared. Sync to Samsung Weather is paused to protect cities saved on the watch.</string>
-    <string name="xiaomi_weather_build">Requires Xiaomi Weather 18.0.1.4-R.</string>
+    <string name="xiaomi_weather_build">Install the original, Xiaomi-signed Weather app.</string>
     <string name="xiaomi_weather_scope">Pair with Galaxy Wearable and enable the supported Galaxy Watch plugin in LSPosed.</string>
     <string name="weather_waiting_bridge">Waiting for the phone weather bridge</string>
     <string name="weather_waiting_forecast">Waiting for complete Xiaomi forecasts</string>
@@ -143,7 +143,7 @@
     <string name="weather_transport_error">Unable to check the phone forecast</string>
     <string name="xiaomi_recordings">Import watch recordings</string>
     <string name="xiaomi_recordings_summary">Add recordings to Xiaomi Recorder after Samsung finishes transferring them. Open Recorder once after enabling.</string>
-    <string name="xiaomi_recordings_build">Requires Xiaomi Recorder 8.2.0.</string>
+    <string name="xiaomi_recordings_build">Install the original, Xiaomi-signed Recorder app.</string>
     <string name="xiaomi_recordings_scope">Enable Xiaomi Recorder in LSPosed and reopen it.</string>
     <string name="xiaomi_recordings_open">Open Xiaomi Recorder</string>
     <string name="stock_phone">Contacts, calls and weather</string>
@@ -153,7 +153,7 @@
     <string name="camera_controller">Camera Controller</string>
     <string name="camera_controller_summary">Bluetooth preview and shutter in the stock watch app.</string>
     <string name="camera_preview">Stock Camera Controller (Bluetooth beta)</string>
-    <string name="camera_preview_summary">Use live preview and Photo mode on Camera Controller 4.0.00.26. Keep Xiaomi Camera open on the unlocked phone.</string>
+    <string name="camera_preview_summary">Use live preview and Photo mode in the stock Camera Controller. Keep Xiaomi Camera open on the unlocked phone.</string>
     <string name="camera_preview_nearby">Allow Nearby devices for Xiaomi Camera and the Galaxy Watch plugin.</string>
     <string name="camera_nearby_settings">Xiaomi Camera permissions</string>
     <string name="camera_plugin_nearby_settings">Galaxy Watch plugin permissions</string>
@@ -168,7 +168,7 @@
     <string name="camera_open_summary">Opens Camera if a watch launch request arrives while the phone is unlocked and Android allows the launch.</string>
     <string name="camera_shutter">Xiaomi Camera shutter (experimental)</string>
     <string name="camera_shutter_summary">Open Photo mode on an unlocked phone. The shutter responds if the stock watch app sends a capture command.</string>
-    <string name="camera_shutter_camera_build">Requires the verified Xiaomi Camera build.</string>
+    <string name="camera_shutter_camera_build">Install the original, Xiaomi-signed Camera app.</string>
     <string name="camera_shutter_scope">Enable Xiaomi Camera in LSPosed and reopen it.</string>
     <string name="camera_probe">Watch camera diagnostics</string>
     <string name="camera_probe_summary">Record which command reaches the phone when you open Camera Controller on the watch.</string>
@@ -222,8 +222,8 @@
     <string name="health_data_bridge">Automatic health data insertion</string>
     <string name="health_data_section">Health data</string>
     <string name="health_data_summary">Write Galaxy Watch records into Xiaomi Health when Samsung Health receives them.</string>
-    <string name="health_target_unavailable">Install Xiaomi Health 3.61.0 and enable its LSPosed scope.</string>
-    <string name="health_source_unavailable">Install Samsung Health 7.1.4.003 and enable its LSPosed scope.</string>
+    <string name="health_target_unavailable">Install the original Xiaomi Health app and enable its LSPosed scope.</string>
+    <string name="health_source_unavailable">Install the original Samsung Health app and enable its LSPosed scope.</string>
     <string name="health_steps">Steps</string>
     <string name="health_heart">Heart rate</string>
     <string name="health_sleep">Sleep and stages</string>

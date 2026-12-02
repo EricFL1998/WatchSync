@@ -31,7 +31,6 @@ final class StockWatchCamera {
     private final SharedPreferences advertisement;
     private String offeredBy;
     private long offeredAt;
-    private boolean supportedVersion;
     private boolean btRequested;
     private boolean openRequested;
     private String node;
@@ -161,21 +160,16 @@ final class StockWatchCamera {
         if (!source.equals(offeredBy) || now - offeredAt > 12_000) {
             offeredBy = source;
             offeredAt = now;
-            supportedVersion = false;
             btRequested = false;
             openRequested = false;
         }
         switch (command) {
-            case "notify-app-version" -> {
-                supportedVersion = CameraPreviewWire.WATCH_APP_VERSION.equals(new JSONObject(value).optString("appVersion"));
-                if (!supportedVersion) send(source, "phone-camera-not-support-controller", "");
-            }
             case "notify-camera-controller-mirroring-type" -> btRequested = "bt".equals(new JSONObject(value).optString("mirroringType"));
             case "notify-camera-controller-app-launched", "request-camera-start" -> openRequested = true;
             case "request-wfd-on" -> { reportStartUnavailable(source, "failed"); return; }
             default -> { return; }
         }
-        if (supportedVersion && btRequested && openRequested && (session == 0 || !source.equals(node))) {
+        if (btRequested && openRequested && (session == 0 || !source.equals(node))) {
             openRequested = false;
             start(source, issued);
         }

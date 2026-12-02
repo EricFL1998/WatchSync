@@ -75,25 +75,25 @@ public final class WatchModule extends XposedModule {
             return;
         }
         if (Config.CALENDAR_APP.equals(pkg)) {
-            if (Config.shiftsSupported(info)) {
+            if (Config.trustedForSync(info, Config.CALENDAR_APP)) {
                 installFeature("Xiaomi shift calendar", () -> ShiftBridge.install(this, loader, app, prefs));
             }
             return;
         }
         if (Config.RECORDER_APP.equals(pkg)) {
-            if (Config.recorderSupported(info)) {
+            if (Config.trustedForSync(info, Config.RECORDER_APP)) {
                 installFeature("Xiaomi Recorder import", () -> RecordingBridge.startRecorder(this, app, loader, prefs));
             }
             return;
         }
         if (Config.NOTES_APP.equals(pkg)) {
-            if (Config.notesSupported(info)) {
+            if (Config.trustedForSync(info, Config.NOTES_APP)) {
                 installFeature("Xiaomi Notes tasks", () -> new NotesTodos(app, prefs, loader).start(this));
             }
             return;
         }
         if ((Config.WATCH + ":persistent").equals(processName)) {
-            if (Config.pluginSupported(info)) installNotificationHooks(loader, prefs);
+            if (Config.trustedForSync(info, Config.WATCH)) installNotificationHooks(loader, prefs);
             return;
         }
         if (Config.SAMSUNG_HEALTH.equals(pkg)) {
@@ -102,7 +102,7 @@ public final class WatchModule extends XposedModule {
                 if (pkg.equals(processName) && Config.samsungHealthSupported(info)) {
                     installFeature("Samsung Health local feature region", () -> SamsungHealthRegion.install(this, loader, prefs));
                 }
-                if (Config.samsungHealthDataSupported(info)) {
+                if (Config.trustedForSync(info, Config.SAMSUNG_HEALTH)) {
                     if (pkg.equals(processName)) {
                         installFeature("Samsung Health history", () -> SamsungHealthHistory.install((Application) app, loader, prefs));
                     } else {
@@ -113,7 +113,7 @@ public final class WatchModule extends XposedModule {
             }
             return;
         }
-        if (Config.CAMERA.equals(pkg) && !cameraHooked && Config.cameraSupported(info)) {
+        if (Config.CAMERA.equals(pkg) && !cameraHooked && Config.trustedForSync(info, Config.CAMERA)) {
             safely("Xiaomi Camera shutter", () -> {
                 CameraShutterBridge.install(this, loader, app, prefs);
                 cameraHooked = true;
@@ -125,12 +125,12 @@ public final class WatchModule extends XposedModule {
                 PowerKeeperBridge.install(this, loader, getRemotePreferences(PairingPolicy.SETTINGS)));
             return;
         }
-        if (Config.CLOCK.equals(pkg) && clock == null && Config.clockSupported(info)) {
+        if (Config.CLOCK.equals(pkg) && clock == null && Config.trustedForSync(info, Config.CLOCK)) {
             clock = new ClockBridge(app, loader, prefs);
             installClock(loader);
             clock.start();
         }
-        if (Config.XIAOMI_HEALTH.equals(pkg) && !xiaomiHealthHooked && Config.xiaomiHealthSupported(info)) {
+        if (Config.XIAOMI_HEALTH.equals(pkg) && !xiaomiHealthHooked && Config.trustedForSync(info, Config.XIAOMI_HEALTH)) {
             xiaomiHealthHooked = true;
             installFeature("Xiaomi Health scale export", () -> XiaomiScaleSource.install(this, app, loader, prefs, pkg.equals(processName)));
             if (pkg.equals(processName)) {
@@ -139,7 +139,7 @@ public final class WatchModule extends XposedModule {
             }
             return;
         }
-        if (Config.WATCH.equals(pkg) && Config.pluginSupported(info)) {
+        if (Config.WATCH.equals(pkg) && Config.trustedForSync(info, Config.WATCH)) {
             if (prefs.getBoolean(Config.HEALTH, false)) ShmCompat.installPlugin(this, loader);
             if (wear == null) {
                 wear = new WearBridge(app, loader, prefs);

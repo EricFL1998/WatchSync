@@ -130,49 +130,24 @@ final class Config {
         return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 40_200L;
     }
 
-    static boolean clockSupported(PackageInfo info) {
-        return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 1_306_003_100L;
-    }
-
-    static boolean cameraSupported(PackageInfo info) {
-        return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 680_022_300L;
-    }
-
-    static boolean notesSupported(PackageInfo info) {
-        return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 3341L;
-    }
-
-    static boolean shiftsSupported(PackageInfo info) {
-        return signed(info, XIAOMI_APPS_SIGNER) && CALENDAR_APP.equals(info.packageName)
-            && info.getLongVersionCode() == 180_002_050L;
-    }
-
-    static boolean weatherSupported(PackageInfo info) {
-        return signed(info, XIAOMI_APPS_SIGNER) && WEATHER_APP.equals(info.packageName)
-            && info.getLongVersionCode() == 180_001_040L;
-    }
-
-    static boolean recorderSupported(PackageInfo info) {
-        return signed(info, CLOCK_SIGNER) && RECORDER_APP.equals(info.packageName)
-            && info.getLongVersionCode() == 802_000L;
-    }
-
     static boolean samsungHealthSupported(PackageInfo info) {
         return signed(info, SAMSUNG_HEALTH_SIGNER) && info.getLongVersionCode() == 7_010_053L
             && "7.1.0.053".equals(info.versionName);
     }
 
-    static boolean samsungHealthDataSupported(PackageInfo info) {
-        return signed(info, SAMSUNG_HEALTH_SIGNER) && SAMSUNG_HEALTH.equals(info.packageName)
-            && info.getLongVersionCode() == 7_014_003L && "7.1.4.003".equals(info.versionName);
+    static boolean trustedForSync(PackageInfo info, String expectedPackage) {
+        return info != null && trustedForSync(expectedPackage, info.packageName, fingerprint(info));
     }
 
-    static boolean xiaomiHealthSupported(PackageInfo info) {
-        return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 361_000L;
-    }
-
-    static boolean pluginSupported(PackageInfo info) {
-        return signed(info, SAMSUNG_SIGNER) && WATCH.equals(info.packageName)
-            && "2.2.15.26071051".equals(info.versionName);
+    static boolean trustedForSync(String expectedPackage, String actualPackage, String signer) {
+        if (expectedPackage == null || !expectedPackage.equals(actualPackage)) return false;
+        String expectedSigner = switch (expectedPackage) {
+            case CLOCK, CAMERA, NOTES_APP, RECORDER_APP, XIAOMI_HEALTH -> CLOCK_SIGNER;
+            case CALENDAR_APP, WEATHER_APP -> XIAOMI_APPS_SIGNER;
+            case WATCH -> SAMSUNG_SIGNER;
+            case SAMSUNG_HEALTH -> SAMSUNG_HEALTH_SIGNER;
+            default -> null;
+        };
+        return expectedSigner != null && expectedSigner.equals(signer);
     }
 }

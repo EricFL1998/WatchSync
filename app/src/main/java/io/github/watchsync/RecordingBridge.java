@@ -109,7 +109,7 @@ final class RecordingBridge {
             var entry = RecordingTransfer.entry(source.getName(), size, modified, signature.sha256());
             if (entry == null) return;
             Uri media = scannedUri == null ? null : RecordingQueue.validMediaUri(scannedUri.toString());
-            if (media != null && Config.recorderSupported(Config.info(app, Config.RECORDER_APP))) {
+            if (media != null && Config.trustedForSync(Config.info(app, Config.RECORDER_APP), Config.RECORDER_APP)) {
                 try {
                     app.grantUriPermission(Config.RECORDER_APP, media, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 } catch (SecurityException e) {

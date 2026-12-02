@@ -13,7 +13,7 @@
     <string name="watch_plugin">Galaxy Watch 插件</string>
     <string name="version_scope">%1$s · 已启用作用域</string>
     <string name="enable_watch_scope">请在 LSPosed 的模块作用域中勾选 Galaxy Watch 插件。</string>
-    <string name="unsupported_build">暂不支持版本 %1$s</string>
+    <string name="original_app_required">请安装原厂签名的应用。</string>
     <string name="unified_detected">检测到通用插件。原生同步需要受支持的 Galaxy Watch 插件。</string>
     <string name="pair_to_install">请通过 Galaxy Wearable 配对手表以安装插件。</string>
     <string name="xiaomi_clock">小米时钟</string>
@@ -46,7 +46,7 @@
     <string name="calendar_summary">日程、提醒和通知</string>
     <string name="xiaomi_shifts">小米排班</string>
     <string name="xiaomi_shifts_summary">把未来 90 天的班次放到独立日历。请在小米日历里编辑排班周期。</string>
-    <string name="xiaomi_shifts_build">需要小米日历 18.0.2.5。</string>
+    <string name="xiaomi_shifts_build">请安装小米原厂签名的日历应用。</string>
     <string name="xiaomi_shifts_scope">在 LSPosed 勾选小米日历，然后重新打开。</string>
     <string name="xiaomi_shifts_permissions">允许小米日历读取和写入日历。</string>
     <string name="xiaomi_shifts_events">请先启用日程与提醒。</string>
@@ -77,7 +77,7 @@
     <string name="todos">待办</string>
     <string name="todos_summary">在手表的提醒应用中显示小米笔记的普通文字待办。实验功能。</string>
     <string name="todos_scope">请在 LSPosed 中勾选小米笔记，然后重启笔记和手表插件。</string>
-    <string name="todos_unsupported">需要受支持的小米笔记 3.3.4.1。</string>
+    <string name="todos_unsupported">请安装小米原厂签名的笔记应用。</string>
     <string name="todos_writes">允许手表修改小米待办</string>
     <string name="todos_writes_summary">允许在手表上新增、修改、完成或删除与小米笔记关联的待办。</string>
     <string name="todos_open_notes">打开小米笔记</string>
@@ -94,7 +94,7 @@
     <string name="setup_needed">需要配置</string>
     <string name="setup_needed_summary">请在 LSPosed 中启用模块以检查手表连接。</string>
     <string name="watch_unavailable">无法获取手表状态</string>
-    <string name="watch_unavailable_summary">请通过 Galaxy Wearable 配对，并检查插件版本。</string>
+    <string name="watch_unavailable_summary">请通过 Galaxy Wearable 配对，并确认已安装三星原厂签名的插件。</string>
     <string name="plugin_scope_needed">需要插件作用域</string>
     <string name="plugin_scope_needed_summary">请在 LSPosed 的模块作用域中勾选 Galaxy Watch 插件。</string>
     <string name="waiting_plugin">正在等待插件</string>
@@ -134,7 +134,7 @@
     <string name="system_apps_summary">同步天气和导入手表录音</string>
     <string name="xiaomi_weather">小米天气预览 · 测试版</string>
     <string name="xiaomi_weather_summary">检查收藏城市和预报能否转换。同步到三星天气暂缓，以保留手表上已有的城市。</string>
-    <string name="xiaomi_weather_build">需要小米天气 18.0.1.4-R。</string>
+    <string name="xiaomi_weather_build">请安装小米原厂签名的天气应用。</string>
     <string name="xiaomi_weather_scope">请通过 Galaxy Wearable 配对，并在 LSPosed 中启用支持的 Galaxy Watch 插件。</string>
     <string name="weather_waiting_bridge">等待手机天气桥接启动</string>
     <string name="weather_waiting_forecast">等待小米天气的完整预报</string>
@@ -143,7 +143,7 @@
     <string name="weather_transport_error">暂时无法检查手机预报</string>
     <string name="xiaomi_recordings">导入手表录音</string>
     <string name="xiaomi_recordings_summary">三星传输完成后，将录音添加到小米录音机。启用后请打开一次录音机。</string>
-    <string name="xiaomi_recordings_build">需要小米录音机 8.2.0。</string>
+    <string name="xiaomi_recordings_build">请安装小米原厂签名的录音机应用。</string>
     <string name="xiaomi_recordings_scope">在 LSPosed 勾选小米录音机，然后重新打开。</string>
     <string name="xiaomi_recordings_open">打开小米录音机</string>
     <string name="stock_phone">联系人、通话与天气</string>
@@ -153,7 +153,7 @@
     <string name="camera_controller">相机控制器</string>
     <string name="camera_controller_summary">在手表自带相机控制器中使用蓝牙预览和快门。</string>
     <string name="camera_preview">原生相机控制器（蓝牙测试版）</string>
-    <string name="camera_preview_summary">在相机控制器 4.0.00.26 中使用实时预览和拍照。请解锁手机并保持小米相机在前台。</string>
+    <string name="camera_preview_summary">在手表原生相机控制器中使用实时预览和拍照。请解锁手机并保持小米相机在前台。</string>
     <string name="camera_preview_nearby">请允许小米相机和 Galaxy Watch 插件访问附近的设备。</string>
     <string name="camera_nearby_settings">小米相机权限</string>
     <string name="camera_plugin_nearby_settings">Galaxy Watch 插件权限</string>
@@ -168,7 +168,7 @@
     <string name="camera_open_summary">手机解锁时收到手表的打开相机请求，且系统允许启动时，将打开小米相机。</string>
     <string name="camera_shutter">小米相机快门（实验性）</string>
     <string name="camera_shutter_summary">解锁手机并打开拍照模式。收到手表自带相机控制器的拍摄指令后触发快门。</string>
-    <string name="camera_shutter_camera_build">需要已验证版本的小米相机。</string>
+    <string name="camera_shutter_camera_build">请安装小米原厂签名的相机应用。</string>
     <string name="camera_shutter_scope">在 LSPosed 中勾选小米相机，并重新打开相机。</string>
     <string name="camera_probe">手表相机诊断</string>
     <string name="camera_probe_summary">在手表打开相机控制器时，记录手机收到的指令类型。</string>
@@ -221,8 +221,8 @@
     <string name="health_data_bridge">自动注入健康数据</string>
     <string name="health_data_section">健康数据</string>
     <string name="health_data_summary">三星健康收到 Galaxy Watch 记录后，自动写入小米运动健康。</string>
-    <string name="health_target_unavailable">请安装小米运动健康 3.61.0，并在 LSPosed 中启用其作用域。</string>
-    <string name="health_source_unavailable">请安装三星健康 7.1.4.003，并启用其 LSPosed 作用域。</string>
+    <string name="health_target_unavailable">请安装小米原厂签名的运动健康应用，并启用其 LSPosed 作用域。</string>
+    <string name="health_source_unavailable">请安装三星原厂签名的健康应用，并启用其 LSPosed 作用域。</string>
     <string name="health_steps">步数</string>
     <string name="health_heart">心率</string>
     <string name="health_sleep">睡眠和分期</string>

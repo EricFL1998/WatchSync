@@ -13,8 +13,8 @@ android {
         applicationId = "com.banana.watchsync"
         minSdk = 33
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.19.5"
+        versionCode = 27
+        versionName = "0.19.6"
     }
 
     buildFeatures {

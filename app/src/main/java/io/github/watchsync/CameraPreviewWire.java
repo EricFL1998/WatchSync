@@ -14,7 +14,6 @@ final class CameraPreviewWire {
     static final UUID CONTROL = UUID.fromString("79910020-a8ec-11ed-afa1-0242ac120002");
     static final int SIZE = 640;
     static final String BLUETOOTH_PHONE_VERSION = "50101";
-    static final String WATCH_APP_VERSION = "4.0.00.26";
     private static final int MAX_CONTROL_PAYLOAD = 4096;
 
     static byte[] frameHeader(byte[] bytes, boolean key, long timestampUs, int sequence) {

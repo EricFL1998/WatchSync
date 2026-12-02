@@ -64,11 +64,11 @@ public final class SyncProvider extends ContentProvider {
         long identity = Binder.clearCallingIdentity();
         try {
             PackageInfo info = own || caller == null ? null : Config.info(context, caller);
-            boolean clock = Config.CLOCK.equals(caller) && Config.clockSupported(info);
-            boolean plugin = Config.WATCH.equals(caller) && Config.pluginSupported(info);
-            boolean camera = Config.CAMERA.equals(caller) && Config.cameraSupported(info);
-            boolean notes = Config.NOTES_APP.equals(caller) && Config.notesSupported(info);
-            boolean recorder = Config.RECORDER_APP.equals(caller) && Config.recorderSupported(info);
+            boolean clock = Config.CLOCK.equals(caller) && Config.trustedForSync(info, Config.CLOCK);
+            boolean plugin = Config.WATCH.equals(caller) && Config.trustedForSync(info, Config.WATCH);
+            boolean camera = Config.CAMERA.equals(caller) && Config.trustedForSync(info, Config.CAMERA);
+            boolean notes = Config.NOTES_APP.equals(caller) && Config.trustedForSync(info, Config.NOTES_APP);
+            boolean recorder = Config.RECORDER_APP.equals(caller) && Config.trustedForSync(info, Config.RECORDER_APP);
             switch (method) {
                 case "clock" -> {
                     require(clock);
@@ -141,7 +141,7 @@ public final class SyncProvider extends ContentProvider {
                 case "camera_supported" -> {
                     require(plugin);
                     Bundle result = new Bundle();
-                    result.putBoolean("available", Config.cameraSupported(Config.info(context, Config.CAMERA)));
+                    result.putBoolean("available", Config.trustedForSync(Config.info(context, Config.CAMERA), Config.CAMERA));
                     result.putBoolean("bluetooth", context.getPackageManager().checkPermission(
                         android.Manifest.permission.BLUETOOTH_CONNECT, Config.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED);
                     return result;
@@ -208,7 +208,7 @@ public final class SyncProvider extends ContentProvider {
                         .putLong("status_time_" + arg, System.currentTimeMillis()).apply();
                 }
                 case "health_connection" -> {
-                    require(Config.XIAOMI_HEALTH.equals(caller) && Config.xiaomiHealthSupported(info));
+                    require(Config.XIAOMI_HEALTH.equals(caller) && Config.trustedForSync(info, Config.XIAOMI_HEALTH));
                     String status = WatchLink.freshState(state.getString("status_connection", null),
                         state.getLong("status_time_connection", 0L), System.currentTimeMillis());
                     int label = switch (status) {
@@ -228,7 +228,7 @@ public final class SyncProvider extends ContentProvider {
                 case "todo_register" -> {
                     require(notes);
                     PackageInfo watch = Config.info(context, Config.WATCH);
-                    int watchUid = Config.pluginSupported(watch) && watch.applicationInfo != null
+                    int watchUid = Config.trustedForSync(watch, Config.WATCH) && watch.applicationInfo != null
                         ? watch.applicationInfo.uid : -1;
                     IBinder endpoint = extras == null || watchUid < 0 ? null : extras.getBinder("notes");
                     if (!java.util.Objects.equals(todoEndpoint, endpoint)) {
@@ -311,7 +311,7 @@ public final class SyncProvider extends ContentProvider {
                     return scales.status();
                 }
                 case "scale_source_options", "scale_source_changed", "scale_source_session", "scale_offer" -> {
-                    require(Config.XIAOMI_HEALTH.equals(caller) && Config.xiaomiHealthSupported(Config.info(context, caller)));
+                    require(Config.XIAOMI_HEALTH.equals(caller) && Config.trustedForSync(Config.info(context, caller), Config.XIAOMI_HEALTH));
                     String session = extras == null ? null : extras.getString("session");
                     String registry = extras == null ? null : extras.getString("registry");
                     switch (method) {
@@ -322,7 +322,7 @@ public final class SyncProvider extends ContentProvider {
                     }
                 }
                 case "scale_target_open", "scale_target_session", "scale_pending", "scale_validate", "scale_ack" -> {
-                    require(Config.SAMSUNG_HEALTH.equals(caller) && Config.samsungHealthDataSupported(Config.info(context, caller)));
+                    require(Config.SAMSUNG_HEALTH.equals(caller) && Config.trustedForSync(Config.info(context, caller), Config.SAMSUNG_HEALTH));
                     String session = extras == null ? null : extras.getString("session");
                     switch (method) {
                         case "scale_target_open" -> scales.targetOpened();
@@ -361,7 +361,7 @@ public final class SyncProvider extends ContentProvider {
                 case "health_status" -> { require(own); return health.status(); }
                 case "health_source_open", "health_source_request", "health_source_changed", "health_source_session",
                      "health_source_chunk", "health_source_finished" -> {
-                    require(Config.SAMSUNG_HEALTH.equals(caller) && Config.samsungHealthDataSupported(Config.info(context, caller)));
+                    require(Config.SAMSUNG_HEALTH.equals(caller) && Config.trustedForSync(Config.info(context, caller), Config.SAMSUNG_HEALTH));
                     String session = extras == null ? null : extras.getString("session");
                     if ("health_source_open".equals(method)) {
                         health.requestOnOpen();
@@ -383,7 +383,7 @@ public final class SyncProvider extends ContentProvider {
                 }
                 default -> {
                     require(Config.XIAOMI_HEALTH.equals(caller)
-                        && Config.xiaomiHealthSupported(Config.info(context, caller)));
+                        && Config.trustedForSync(Config.info(context, caller), Config.XIAOMI_HEALTH));
                     String session = extras == null ? null : extras.getString("session");
                     switch (method) {
                         case "health_target_open" -> health.requestOnOpen();
@@ -410,9 +410,9 @@ public final class SyncProvider extends ContentProvider {
         require(Config.WATCH.equals(caller));
         long identity = Binder.clearCallingIdentity();
         try {
-            require(Config.pluginSupported(Config.info(context, caller)));
+            require(Config.trustedForSync(Config.info(context, caller), Config.WATCH));
             if (!state.getBoolean("allow_weather", false)
-                    || !Config.weatherSupported(Config.info(context, Config.WEATHER_APP))) return Bundle.EMPTY;
+                    || !Config.trustedForSync(Config.info(context, Config.WEATHER_APP), Config.WEATHER_APP)) return Bundle.EMPTY;
             try {
                 var snapshot = XiaomiWeather.read(context);
                 if (snapshot == null || !state.getBoolean("allow_weather", false)) return Bundle.EMPTY;

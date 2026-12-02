@@ -161,29 +161,29 @@ class MainActivity : ComponentActivity() {
         val calendarRead = remember(revision) { pluginHasPermission(android.Manifest.permission.READ_CALENDAR) }
         val calendarWrite = remember(revision) { pluginHasPermission(android.Manifest.permission.WRITE_CALENDAR) }
         val eventsEnabled = preferences?.let { Config.enabled(it, Config.EVENTS, true) } == true
-        val shiftAppReady = Config.shiftsSupported(xiaomiCalendar)
+        val shiftAppReady = Config.trustedForSync(xiaomiCalendar, Config.CALENDAR_APP)
         val shiftsScoped = binding?.scope?.contains(Config.CALENDAR_APP) == true
         val shiftPermissions = remember(revision) {
             packageHasPermission(Config.CALENDAR_APP, android.Manifest.permission.READ_CALENDAR) &&
                 packageHasPermission(Config.CALENDAR_APP, android.Manifest.permission.WRITE_CALENDAR)
         }
         val shiftsEnabled = preferences?.let { Config.enabled(it, Config.SHIFTS, false) } == true
-        val supported = Config.pluginSupported(plugin)
-        val clockSupported = Config.clockSupported(clock)
+        val supported = Config.trustedForSync(plugin, Config.WATCH)
+        val clockSupported = Config.trustedForSync(clock, Config.CLOCK)
         val watchScoped = binding?.scope?.contains(Config.WATCH) == true
         val clockScoped = binding?.scope?.contains(Config.CLOCK) == true
         val cameraScoped = binding?.scope?.contains(Config.CAMERA) == true
-        val cameraSupported = Config.cameraSupported(camera)
+        val cameraSupported = Config.trustedForSync(camera, Config.CAMERA)
         val cameraNearby = remember(revision) { packageHasPermission(Config.CAMERA, android.Manifest.permission.BLUETOOTH_CONNECT) }
         val pluginNearby = remember(revision) { pluginHasPermission(android.Manifest.permission.BLUETOOTH_CONNECT) }
         val clockAvailable = watchScoped && clockScoped && clockSupported && supported && stockClock == null
         val notificationsAvailable = watchScoped && supported
         val hasHealthScope = binding?.scope?.contains(Config.SHM) == true
         val hasXiaomiHealthScope = binding?.scope?.contains(Config.XIAOMI_HEALTH) == true
-        val xiaomiHealthReady = hasXiaomiHealthScope && Config.xiaomiHealthSupported(xiaomiHealth)
+        val xiaomiHealthReady = hasXiaomiHealthScope && Config.trustedForSync(xiaomiHealth, Config.XIAOMI_HEALTH)
         val samsungHealthScoped = binding?.scope?.contains(Config.SAMSUNG_HEALTH) == true
         val samsungHealthSupported = Config.samsungHealthSupported(samsungHealth)
-        val samsungHealthDataSupported = Config.samsungHealthDataSupported(samsungHealth)
+        val samsungHealthDataSupported = Config.trustedForSync(samsungHealth, Config.SAMSUNG_HEALTH)
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
         var runtime by remember { mutableStateOf(RuntimeStatus()) }
@@ -294,7 +294,7 @@ class MainActivity : ComponentActivity() {
                                 summary = when {
                                     supported && watchScoped -> getString(R.string.version_scope, plugin?.versionName.orEmpty())
                                     supported -> getString(R.string.enable_watch_scope)
-                                    plugin != null -> getString(R.string.unsupported_build, plugin.versionName.orEmpty())
+                                    plugin != null -> getString(R.string.original_app_required)
                                     unified != null -> getString(R.string.unified_detected)
                                     else -> getString(R.string.pair_to_install)
                                 },
@@ -423,7 +423,7 @@ class MainActivity : ComponentActivity() {
                             Feature(preferences, Config.NOTES, getString(R.string.notes),
                                 getString(R.string.notes_summary),
                                 available = notificationsAvailable, stockDefault = true)
-                            val notesSupported = Config.notesSupported(notes)
+                            val notesSupported = Config.trustedForSync(notes, Config.NOTES_APP)
                             val notesScoped = binding?.scope?.contains(Config.NOTES_APP) == true
                             val todosAvailable = notificationsAvailable && notesSupported && notesScoped
                             val todosEnabled = preferences?.let { Config.enabled(it, Config.TODOS, false) } == true
@@ -506,7 +506,7 @@ class MainActivity : ComponentActivity() {
                     item("system_apps") {
                         ExpandableGroup(R.string.system_apps, getString(R.string.system_apps_summary), expanded, ::toggleCategory,
                             Config.SyncCategory.SYSTEM_APPS, preferences) {
-                            val weatherSupported = Config.weatherSupported(xiaomiWeather)
+                            val weatherSupported = Config.trustedForSync(xiaomiWeather, Config.WEATHER_APP)
                             val weatherEnabled = preferences?.let { Config.enabled(it, Config.WEATHER, false) } == true
                             Feature(preferences, Config.WEATHER, getString(R.string.xiaomi_weather),
                                 getString(when {
@@ -524,7 +524,7 @@ class MainActivity : ComponentActivity() {
                                     else -> R.string.weather_waiting_bridge
                                 }))
                             }
-                            val recorderSupported = Config.recorderSupported(xiaomiRecorder)
+                            val recorderSupported = Config.trustedForSync(xiaomiRecorder, Config.RECORDER_APP)
                             val recorderScoped = binding?.scope?.contains(Config.RECORDER_APP) == true
                             Feature(preferences, Config.RECORDINGS, getString(R.string.xiaomi_recordings),
                                 getString(when {
@@ -563,8 +563,8 @@ class MainActivity : ComponentActivity() {
                                 title = getString(R.string.xiaomi_health_app),
                                 summary = when {
                                     xiaomiHealth == null -> getString(R.string.package_missing)
-                                    !Config.xiaomiHealthSupported(xiaomiHealth) ->
-                                        getString(R.string.unsupported_build, xiaomiHealth.versionName.orEmpty())
+                                    !Config.trustedForSync(xiaomiHealth, Config.XIAOMI_HEALTH) ->
+                                        getString(R.string.original_app_required)
                                     !hasXiaomiHealthScope -> getString(R.string.xiaomi_health_scope)
                                     else -> getString(R.string.version_scope, xiaomiHealth.versionName.orEmpty())
                                 },
@@ -1173,7 +1173,7 @@ class MainActivity : ComponentActivity() {
 
     private fun packageDetail(info: PackageInfo?, compatible: Boolean, scoped: Boolean): String = when {
         info == null -> getString(R.string.package_missing)
-        !compatible -> getString(R.string.unsupported_build, info.versionName.orEmpty())
+        !compatible -> getString(R.string.original_app_required)
         !scoped -> getString(R.string.enable_clock_scope)
         else -> info.versionName.orEmpty()
     }
