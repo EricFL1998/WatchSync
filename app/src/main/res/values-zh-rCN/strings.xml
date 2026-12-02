@@ -112,7 +112,6 @@
     <string name="feature_save_failed">无法保存%1$s设置</string>
     <string name="setup_refreshed">已请求检查配置</string>
     <string name="package_missing">未安装应用</string>
-    <string name="enable_clock_scope">请在 LSPosed 中启用小米时钟作用域。</string>
     <string name="open_manager_error">请从 LSPosed 通知打开管理器。</string>
     <string name="no_launchable_app">未找到可以打开的应用</string>
     <string name="screen_unavailable">无法打开此页面</string>

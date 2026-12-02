@@ -2,7 +2,6 @@ package io.github.watchsync
 
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -35,12 +34,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -118,26 +115,11 @@ class MainActivity : ComponentActivity() {
         val statusList = rememberLazyListState()
         val syncList = rememberLazyListState()
         val healthList = rememberLazyListState()
-        var savedPage by rememberSaveable { mutableIntStateOf(0) }
-        val pagerState = rememberPagerState(initialPage = savedPage.coerceIn(0, 2)) { 3 }
+        val pagerState = rememberPagerState { 3 }
         val scope = rememberCoroutineScope()
-        LaunchedEffect(pagerState) {
-            snapshotFlow { pagerState.currentPage }.collect { savedPage = it }
-        }
         var expanded by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
         fun toggleCategory(id: Int) {
             expanded = ArrayList(if (id in expanded) expanded - id else expanded + id)
-        }
-        val page = pagerState.currentPage
-        val scroll = when (page) {
-            0 -> statusScroll
-            1 -> syncScroll
-            else -> healthScroll
-        }
-        val title = when (page) {
-            0 -> R.string.app_name
-            1 -> R.string.tab_sync
-            else -> R.string.health
         }
         val binding = FrameworkConnection.binding
         val preferences = binding?.preferences
@@ -227,6 +209,17 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             containerColor = background,
             topBar = {
+                val page = pagerState.currentPage
+                val scroll = when (page) {
+                    0 -> statusScroll
+                    1 -> syncScroll
+                    else -> healthScroll
+                }
+                val title = when (page) {
+                    0 -> R.string.app_name
+                    1 -> R.string.tab_sync
+                    else -> R.string.health
+                }
                 GlassTopAppBar(
                     title = getString(title),
                     scrollBehavior = scroll,
@@ -236,7 +229,7 @@ class MainActivity : ComponentActivity() {
                 )
             },
             bottomBar = {
-                WatchGlassNavigation(backdrop, selected = page, onSelected = { target ->
+                WatchGlassNavigation(backdrop, selected = pagerState.currentPage, onSelected = { target ->
                     scope.launch { pagerState.animateScrollToPage(target) }
                 })
             },
@@ -244,6 +237,8 @@ class MainActivity : ComponentActivity() {
             val direction = LocalLayoutDirection.current
             HorizontalPager(
                 state = pagerState,
+                // These three tabs stay composed so a swipe does not have to build another page.
+                beyondViewportPageCount = pagerState.pageCount - 1,
                 modifier = Modifier.fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                     .watchGlassBackdrop(background)
@@ -299,11 +294,6 @@ class MainActivity : ComponentActivity() {
                                     else -> getString(R.string.pair_to_install)
                                 },
                                 onClick = { openApp(Config.WATCH, "com.samsung.android.app.watchmanager") },
-                            )
-                            ArrowPreference(
-                                title = getString(R.string.xiaomi_clock),
-                                summary = packageDetail(clock, clockSupported, clockScoped),
-                                onClick = { openApp(Config.CLOCK) },
                             )
                             if (stockClock != null) {
                                 BasicComponent(title = getString(R.string.samsung_clock_detected),
@@ -574,8 +564,10 @@ class MainActivity : ComponentActivity() {
                                 getString(R.string.xiaomi_health_indicator),
                                 getString(R.string.xiaomi_health_indicator_summary), available = xiaomiHealthReady)
                             BasicComponent(title = connection.title, summary = connection.detail)
-                            HealthDataSettings(preferences, xiaomiHealthReady, samsungHealthDataSupported && samsungHealthScoped)
-                            ScaleExportSettings(preferences, xiaomiHealthReady, samsungHealthDataSupported && samsungHealthScoped)
+                            val healthVisible = pagerState.settledPage == page
+                            val samsungHealthReady = samsungHealthDataSupported && samsungHealthScoped
+                            HealthDataSettings(preferences, xiaomiHealthReady, samsungHealthReady, healthVisible)
+                            ScaleExportSettings(preferences, xiaomiHealthReady, samsungHealthReady, healthVisible)
                         }
                     }
                     item("samsung_health_tweaks") {
@@ -633,7 +625,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun HealthDataSettings(preferences: SharedPreferences?, targetReady: Boolean, sourceReady: Boolean) {
+    private fun HealthDataSettings(
+        preferences: SharedPreferences?,
+        targetReady: Boolean,
+        sourceReady: Boolean,
+        visible: Boolean,
+    ) {
         val enabled = preferences?.getBoolean(Config.XIAOMI_HEALTH_DATA, false) == true
         val label = getString(R.string.health_data_bridge)
         Feature(preferences, Config.XIAOMI_HEALTH_DATA, label,
@@ -668,7 +665,8 @@ class MainActivity : ComponentActivity() {
                 })
         }
         var state by remember { mutableStateOf<Bundle?>(null) }
-        LaunchedEffect(true) {
+        LaunchedEffect(visible) {
+            if (!visible) return@LaunchedEffect
             while (true) {
                 state = runCatching { SyncProvider.call(this@MainActivity, "health_status", null, null) }.getOrNull()
                 delay(1200)
@@ -692,7 +690,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ScaleExportSettings(preferences: SharedPreferences?, xiaomiReady: Boolean, samsungReady: Boolean) {
+    private fun ScaleExportSettings(
+        preferences: SharedPreferences?,
+        xiaomiReady: Boolean,
+        samsungReady: Boolean,
+        visible: Boolean,
+    ) {
         val available = xiaomiReady && samsungReady
         Feature(preferences, Config.SCALE_EXPORT, getString(R.string.scale_export), getString(when {
             !xiaomiReady -> R.string.health_target_unavailable
@@ -704,7 +707,8 @@ class MainActivity : ComponentActivity() {
         Feature(preferences, Config.SCALE_COMPOSITION, getString(R.string.scale_composition),
             getString(R.string.scale_composition_summary), available = true, stockDefault = true)
         var result by remember { mutableStateOf<Bundle?>(null) }
-        LaunchedEffect(Unit) {
+        LaunchedEffect(visible) {
+            if (!visible) return@LaunchedEffect
             while (true) {
                 result = runCatching { SyncProvider.call(this@MainActivity, "scale_status", null, null) }.getOrNull()
                 delay(1500)
@@ -1169,13 +1173,6 @@ class MainActivity : ComponentActivity() {
         revision++
         runCatching { SyncProvider.call(this, "refresh", null, null) }
         if (!keepMessage) message = getString(R.string.setup_refreshed)
-    }
-
-    private fun packageDetail(info: PackageInfo?, compatible: Boolean, scoped: Boolean): String = when {
-        info == null -> getString(R.string.package_missing)
-        !compatible -> getString(R.string.original_app_required)
-        !scoped -> getString(R.string.enable_clock_scope)
-        else -> info.versionName.orEmpty()
     }
 
     private fun packageHasPermission(pkg: String, permission: String): Boolean =

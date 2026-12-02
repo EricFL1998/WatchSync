@@ -112,7 +112,6 @@
     <string name="feature_save_failed">Couldn’t save %1$s</string>
     <string name="setup_refreshed">Setup check requested</string>
     <string name="package_missing">Package missing</string>
-    <string name="enable_clock_scope">Enable the Xiaomi Clock scope in LSPosed.</string>
     <string name="open_manager_error">Open LSPosed Manager from its notification.</string>
     <string name="no_launchable_app">No launchable app found</string>
     <string name="screen_unavailable">This screen is unavailable</string>
