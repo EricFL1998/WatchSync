@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.8 Beta**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.10**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -115,7 +115,12 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ### 三星健康增强
 
-**健康 → 三星健康增强** 包含 SHM Unlocker 与本地功能地区。地区功能适配三星原签名的 **三星健康 7.1.0.053 国际版**。把 `com.sec.android.app.shealth` 加入作用域，选择地区后重启三星健康。改动只用于本地功能的 CSC 和 MCC。三星账号地区、开发者密钥、SDK 校验和授权仍采用三星健康自己的流程。 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123)
+**健康 → 三星健康增强** 包含 SHM Unlocker，以及完整集成的 SHealth Tweak 功能（**开发者模式**、**地区伪装** 与 **应用并重启三星健康**）。在 LSPosed 中勾选 `com.sec.android.app.shealth`（需三星原厂签名，国际版 7.x 可用）即可启用：
+
+- **开发者模式**：解锁 `FeatureList` 全部调试功能，绕过 `FeatureSettingOn` / `CscManagerOn` 与开发者密钥验证；可在三星健康「设置 → 关于三星健康 → SetFeatures」中打开调试列表。
+- **地区伪装**：覆盖 CSC、MCC、三星账号二/三位地区码、`Locale`、`TelephonyManager`、地区判断与国行合规判断，并同步写入 `final_feature_list_pref`。支持 12 个地区切换与一键应用重启。
+
+适配自 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123)，原始许可证已随源码和 APK 附带。
 
 ## 配对健康检查
 

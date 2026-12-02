@@ -19,6 +19,7 @@ public final class WatchModule extends XposedModule {
     private boolean xiaomiHealthHooked;
     private boolean cameraHooked;
     private boolean samsungHealthHooked;
+    private boolean samsungHealthTweaksHooked;
     private final java.util.List<SharedPreferences.OnSharedPreferenceChangeListener> listeners =
         new java.util.ArrayList<>();
 
@@ -42,15 +43,17 @@ public final class WatchModule extends XposedModule {
             return;
         }
         boolean stockNotificationProcess = Config.WATCH.equals(pkg) && (Config.WATCH + ":persistent").equals(processName);
-        boolean samsungHealthRemote = Config.SAMSUNG_HEALTH.equals(pkg) && (pkg + ":remote").equals(processName);
+        boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(pkg);
+        boolean samsungHealthRemote = samsungHealth && (pkg + ":remote").equals(processName);
         boolean xiaomiHealthDevice = Config.XIAOMI_HEALTH.equals(pkg) && (pkg + ":device").equals(processName);
         boolean main = pkg.equals(processName) && (Config.CLOCK.equals(pkg) || Config.WATCH.equals(pkg)
             || Config.NOTES_APP.equals(pkg) || Config.XIAOMI_HEALTH.equals(pkg)
             || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
-            || Config.SAMSUNG_HEALTH.equals(pkg) || Config.CAMERA.equals(pkg)
+            || samsungHealth || Config.CAMERA.equals(pkg)
             || Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg) || PairingPolicy.POWERKEEPER.equals(pkg)
             || HyperModesSource.PACKAGE.equals(pkg));
-        if (!main && !stockNotificationProcess && !samsungHealthRemote && !xiaomiHealthDevice) return;
+        if (!main && !stockNotificationProcess && !samsungHealth && !xiaomiHealthDevice) return;
+        if (samsungHealth) installSamsungHealthTweaksAtStartup(prefs);
         try {
             Method create = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
             hook(create).intercept(chain -> {
@@ -68,6 +71,30 @@ public final class WatchModule extends XposedModule {
         } catch (Exception e) {
             Log.w(TAG, "Cannot hook Android application startup", e);
         }
+    }
+
+    private void installSamsungHealthTweaksAtStartup(SharedPreferences prefs) {
+        safely("Samsung Health tweaks startup hook", () -> {
+            Method create = Instrumentation.class.getMethod("newApplication", ClassLoader.class,
+                String.class, Context.class);
+            hook(create).intercept(chain -> {
+                safely("Samsung Health tweaks startup", () -> {
+                    Context context = (Context) chain.getArg(2);
+                    if (Config.SAMSUNG_HEALTH.equals(context.getPackageName())
+                            && Config.trustedForSync(Config.info(context, Config.SAMSUNG_HEALTH), Config.SAMSUNG_HEALTH)) {
+                        installSamsungHealthTweaks((ClassLoader) chain.getArg(0), context, prefs);
+                    }
+                });
+                return chain.proceed();
+            });
+        });
+    }
+
+    private void installSamsungHealthTweaks(ClassLoader loader, Context context, SharedPreferences prefs) {
+        if (samsungHealthTweaksHooked) return;
+        samsungHealthTweaksHooked = true;
+        installFeature("Samsung Health developer mode", () -> SamsungHealthDevMode.install(this, loader, prefs));
+        installFeature("Samsung Health region spoofing", () -> SamsungHealthRegion.install(this, loader, context, prefs));
     }
 
     private void initialize(Context app, String pkg, ClassLoader loader, SharedPreferences prefs) {
@@ -110,13 +137,11 @@ public final class WatchModule extends XposedModule {
         if (Config.SAMSUNG_HEALTH.equals(pkg)) {
             if (!samsungHealthHooked) {
                 samsungHealthHooked = true;
-                if (pkg.equals(processName) && Config.samsungHealthSupported(info)) {
-                    installFeature("Samsung Health local feature region", () -> SamsungHealthRegion.install(this, loader, prefs));
-                }
                 if (Config.trustedForSync(info, Config.SAMSUNG_HEALTH)) {
+                    installSamsungHealthTweaks(loader, app, prefs);
                     if (pkg.equals(processName)) {
                         installFeature("Samsung Health history", () -> SamsungHealthHistory.install((Application) app, loader, prefs));
-                    } else {
+                    } else if ((pkg + ":remote").equals(processName)) {
                         installFeature("Samsung Health wearable import", () -> SamsungHealthHistory.installLive(this, (Application) app, loader, prefs));
                         installFeature("Samsung Health scale import", () -> SamsungScaleSink.install(app, loader, prefs));
                     }

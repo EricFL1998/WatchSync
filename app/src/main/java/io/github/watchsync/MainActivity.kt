@@ -169,7 +169,6 @@ class MainActivity : ComponentActivity() {
         val hasXiaomiHealthScope = binding?.scope?.contains(Config.XIAOMI_HEALTH) == true
         val xiaomiHealthReady = hasXiaomiHealthScope && Config.trustedForSync(xiaomiHealth, Config.XIAOMI_HEALTH)
         val samsungHealthScoped = binding?.scope?.contains(Config.SAMSUNG_HEALTH) == true
-        val samsungHealthSupported = Config.samsungHealthSupported(samsungHealth)
         val samsungHealthDataSupported = Config.trustedForSync(samsungHealth, Config.SAMSUNG_HEALTH)
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
@@ -678,13 +677,18 @@ class MainActivity : ComponentActivity() {
                                     !Config.signed(health, Config.SAMSUNG_SIGNER) -> getString(R.string.shm_build)
                                     else -> getString(R.string.shm_summary)
                                 }, available = Config.signed(health, Config.SAMSUNG_SIGNER) && hasHealthScope)
-                            val regionReady = samsungHealthSupported && samsungHealthScoped
+                            val shealthReady = samsungHealthDataSupported && samsungHealthScoped
+                            val shealthUnavailableSummary = when {
+                                samsungHealth == null -> getString(R.string.package_missing)
+                                !samsungHealthDataSupported -> getString(R.string.shealth_tweak_build)
+                                else -> getString(R.string.shealth_region_scope)
+                            }
+                            Feature(preferences, Config.SHEALTH_DEV_MODE, getString(R.string.shealth_dev_mode),
+                                if (shealthReady) getString(R.string.shealth_dev_mode_summary) else shealthUnavailableSummary,
+                                available = shealthReady)
                             Feature(preferences, Config.SHEALTH_REGION, getString(R.string.shealth_region),
-                                when {
-                                    !samsungHealthSupported -> getString(R.string.shealth_region_build)
-                                    !samsungHealthScoped -> getString(R.string.shealth_region_scope)
-                                    else -> getString(R.string.shealth_region_summary)
-                                }, available = regionReady)
+                                if (shealthReady) getString(R.string.shealth_region_summary) else shealthUnavailableSummary,
+                                available = shealthReady)
                             val countries = SamsungHealthRegion.Country.entries
                             val selected = SamsungHealthRegion.Country.from(
                                 preferences?.getString(Config.SHEALTH_COUNTRY, null),
@@ -697,7 +701,7 @@ class MainActivity : ComponentActivity() {
                                 items = regions,
                                 selectedIndex = selected.ordinal,
                                 title = getString(R.string.shealth_region_country),
-                                enabled = regionReady && preferences?.getBoolean(Config.SHEALTH_REGION, false) == true,
+                                enabled = shealthReady && preferences?.getBoolean(Config.SHEALTH_REGION, false) == true,
                                 onSelectedIndexChange = { index ->
                                     val saved = runCatching {
                                         preferences?.edit()?.putString(Config.SHEALTH_COUNTRY, countries[index].name)
@@ -706,6 +710,16 @@ class MainActivity : ComponentActivity() {
                                     message = if (saved) getString(R.string.shealth_region_saved)
                                     else getString(R.string.feature_save_failed, getString(R.string.shealth_region_country))
                                     if (saved) revision++
+                                },
+                            )
+                            var restartingSHealth by remember { mutableStateOf(false) }
+                            ArrowPreference(
+                                title = getString(if (restartingSHealth) R.string.shealth_restarting else R.string.shealth_restart_apply),
+                                summary = getString(R.string.shealth_restart_summary),
+                                enabled = samsungHealth != null && !restartingSHealth,
+                                onClick = {
+                                    restartingSHealth = true
+                                    restartSamsungHealth(scope) { restartingSHealth = false }
                                 },
                             )
                         }
@@ -1323,6 +1337,34 @@ class MainActivity : ComponentActivity() {
     private fun openApp(vararg packages: String) {
         val intent = packages.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
         if (intent == null) message = getString(R.string.no_launchable_app) else openIntent(intent)
+    }
+
+    private fun restartSamsungHealth(scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit) {
+        scope.launch {
+            val forced = withContext(Dispatchers.IO) {
+                runCatching {
+                    val process = ProcessBuilder("su", "-c", "am force-stop ${Config.SAMSUNG_HEALTH}")
+                        .redirectErrorStream(true)
+                        .start()
+                    val finished = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+                    if (!finished) {
+                        process.destroyForcibly()
+                        false
+                    } else {
+                        process.exitValue() == 0
+                    }
+                }.getOrDefault(false)
+            }
+            if (forced) {
+                delay(400)
+                message = getString(R.string.shealth_restarted)
+                openApp(Config.SAMSUNG_HEALTH)
+            } else {
+                message = getString(R.string.shealth_restart_manual)
+                openPackageSettings(Config.SAMSUNG_HEALTH)
+            }
+            onDone()
+        }
     }
 
     private fun openIntent(intent: Intent) {

@@ -54,6 +54,7 @@ final class Config {
     static final String CAMERA_PROBE = "camera_probe";
     static final String CAMERA_SHUTTER = "camera_shutter";
     static final String HEALTH = "shm";
+    static final String SHEALTH_DEV_MODE = "shealth_dev_mode";
     static final String SHEALTH_REGION = "shealth_region";
     static final String SHEALTH_COUNTRY = "shealth_country";
     static final String CAMERA_OPEN = "camera_open";
@@ -161,11 +162,6 @@ final class Config {
 
     static boolean powerKeeperSupported(PackageInfo info) {
         return signed(info, CLOCK_SIGNER) && info.getLongVersionCode() == 40_200L;
-    }
-
-    static boolean samsungHealthSupported(PackageInfo info) {
-        return signed(info, SAMSUNG_HEALTH_SIGNER) && info.getLongVersionCode() == 7_010_053L
-            && "7.1.0.053".equals(info.versionName);
     }
 
     static boolean trustedForSync(PackageInfo info, String expectedPackage) {
