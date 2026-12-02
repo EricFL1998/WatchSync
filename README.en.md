@@ -2,11 +2,11 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Version 0.19.6 is a beta. The Android app supports API 33 and up. [Download the APK](https://github.com/EricFL1998/WatchSync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Version 0.19.7 is a beta. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
-Starting with 0.19.5, Android installs Watch Sync as `com.banana.watchsync`. Settings and LSPosed scopes are configured separately for this package. When moving from an earlier release, disable the old module in LSPosed, then enable the new one and select its scopes.
+Starting with 0.19.7, Android installs Watch Sync as `io.github.ericfl1998.watchsync`. Android treats this as a new app. If you have `com.banana.watchsync` installed, disable the old module in LSPosed, then enable the new one and configure its scopes and sync switches.
 
 1. Pair the watch through Galaxy Wearable.
 2. Install the Watch Sync APK on the phone and enable it in an LSPosed build that supports API 102.
@@ -93,7 +93,7 @@ The beta reads the active Xiaomi preview surface and sends its centre crop as 64
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.19.6 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.19.7 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

@@ -10,11 +10,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.banana.watchsync"
+        applicationId = "io.github.ericfl1998.watchsync"
         minSdk = 33
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.19.6"
+        versionCode = 28
+        versionName = "0.19.7"
     }
 
     buildFeatures {
