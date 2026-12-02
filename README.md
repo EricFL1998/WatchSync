@@ -1,148 +1,135 @@
 # Watch Sync
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Version 0.19.5 is a beta. The Android app supports API 33 and up.
+**简体中文** · [English](README.en.md)
 
-## Setup
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.5 Beta**，支持 Android 13（API 33）及以上。
 
-Starting with 0.19.5, Android installs Watch Sync as `com.banana.watchsync`. Settings and LSPosed scopes are configured separately for this package. When moving from an earlier release, disable the old module in LSPosed, then enable the new one and select its scopes.
+## 安装与配置
 
-1. Pair the watch through Galaxy Wearable.
-2. Install the Watch Sync APK on the phone and enable it in an LSPosed build that supports API 102.
-3. Select Xiaomi Clock and Galaxy Watch Plugin in the module scope. Select Samsung Health Monitor if you want SHM compatibility.
-4. Open Watch Sync and tap **Check setup**. Restart the scoped apps after changing scopes. Open Xiaomi Clock once to supply the first snapshot.
-5. Open the floating **Sync** tab and expand a category to find its switches. For your first alarm check, create a disabled alarm in Xiaomi Clock and look for it in the stock watch Alarm app. Confirm its time, then test editing. Enable alarm alerts separately when you are ready to test ringing.
+从 0.19.5 起，安装包名为 `com.banana.watchsync`。从旧版迁移时，请先在 LSPosed 停用旧模块，再启用新模块并重新选择作用域。新包名有独立的应用设置。
 
-The exact versions used to write the native bridges are Xiaomi Clock 18.31.0 (1306003100) and Galaxy Watch Plugin 2.2.15.26071051. These adapters check the APK signatures and versions before accessing their private APIs. If Samsung Clock is installed, its native bridge takes precedence.
+1. 通过 Galaxy Wearable 配对手表。
+2. 在手机安装 Watch Sync，并在支持 API 102 的 LSPosed 中启用。
+3. 在作用域中选择小米时钟和 Galaxy Watch 插件。如需 Samsung Health Monitor 兼容功能，再选择对应应用。
+4. 打开 Watch Sync，点按 **检查配置**。更改作用域后重启相关应用，再打开一次小米时钟以生成初始数据。
+5. 在悬浮 **同步** 页展开类别并开启所需功能。初次验证闹钟时，可以在小米时钟创建一条关闭状态的闹钟，确认它出现在手表原生闹钟列表，再测试编辑。响铃同步需要单独开启。
 
-## Controls
+时钟桥接以小米时钟 **18.31.0（1306003100）** 和 Galaxy Watch 插件 **2.2.15.26071051** 为参考。适配器会核对应用签名和版本。如已安装三星时钟，其原生桥接优先。
 
-The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizontally to move between them. The title and navigation bars use Miuix's backdrop blur on supported devices and use theme surfaces when the shader is unavailable. In **Sync**, tap a category title or chevron to show its options. A category starts off until you turn on its master switch. An upgrade keeps any previously saved master switch and sub-option choices. Turning a category off pauses its sub-options. Turning it back on restores the saved choices. The app follows Android’s language preference. Select **简体中文** in the app’s Android language settings to override the system language.
+## 界面与开关
 
-| Control | Behavior |
+玻璃悬浮导航包含 **状态**、**同步** 和 **健康** 三页，也可左右滑动切换。支持运行时着色器的设备会使用 Miuix 背景模糊，其他设备使用主题底色。在同步页点按类别标题或箭头可展开选项。类别默认关闭，关闭总开关会暂停子功能，再开启时会恢复此前选择。界面跟随 Android 的应用语言设置，支持简体中文和英文。
+
+| 功能 | 当前行为 |
 | --- | --- |
-| Alarms | Publishes regular Xiaomi alarm rows to the stock Alarm app on Galaxy Watch. Translates time, enable, and delete commands for those rows back through Xiaomi Clock. Uses a fresh watch ID after a phone-side edit or a reused Xiaomi row ID. Standard weekly repeats are mapped. |
-| Alarm alerts | Sends ringing and stopped events. On the reference watch firmware, Snooze and Dismiss affect the watch alert. The phone alert is controlled on the phone when the watch command has no alert identifier. Stops can retry for ten minutes across a companion process restart during the same phone boot. |
-| Timer alerts | Shows completion from Xiaomi Clock’s alert service with the timer name and duration. Phone-side dismiss and restart require an identifiable timer session. Running countdowns and watch-created timers are outside this adapter. |
-| Bedtime wake-up alarm | Shows the configured Xiaomi wake-up alarm through the stock alarm list. Edit the schedule in Xiaomi Clock. |
-| World clocks | Sends matched cities from Xiaomi Clock. The mapping covers 210 city IDs. Existing watch cities are preserved. |
-| Sleep schedule (experimental) | Sends a weekly Xiaomi Clock bedtime schedule to the watch through Samsung’s sleep schedule record. Edit it on the phone. This is separate from the wake-up alarm. |
-| Do Not Disturb | Exchanges on and off state with the watch. When the watch supplies an end time, the module schedules expiry for its own phone DND rule. Grant DND access from the app. |
-| Native SMS (experimental) | Lets the Samsung plugin advertise standard SMS support with Xiaomi Messages as the default. The plugin must already have Android's SMS permissions. Samsung RCS, MMS behavior, and history backfill require further validation. |
-| Mirror clock notifications | Controls the Galaxy Wearable copy of Xiaomi Clock notifications. Confirm native ringing on the watch before turning this off. |
-| Events & reminders | Uses the native Samsung Calendar transport with Android Calendar Provider and the plugin’s Calendar permission. The plugin includes event reminder offsets and recurring-event information. |
-| Xiaomi work shifts | Projects the next 90 days of scheduled work shifts into a separate read-only calendar that the Galaxy Watch plugin can read. The shift cycle is edited in Xiaomi Calendar. |
-| Shift reminders | An independent switch that uses the time already set in Xiaomi Calendar when its own shift reminders are active. |
-| Watch event edits | Controls whether compatible event changes arriving through the Samsung Calendar transport can write back to the phone calendar. Legacy recurring events stay read-only. |
-| Mirrored event alerts | Controls whether Galaxy Wearable forwards the notification posted by Xiaomi Calendar. Keep this route on until you verify a native watch reminder. |
-| Messages, Notes & tasks | Controls alerts on Samsung's existing notification bridge. Enable the source apps in Galaxy Wearable's notification settings. |
-| To-dos | Experimental sync from Xiaomi Notes to the stock watch Reminder app. |
-| Allow watch to-dos to change Notes | Separate opt-in for creating, editing, completing and deleting linked simple to-dos. |
-| Import watch recordings | Uses Xiaomi Recorder’s library after the Samsung plugin finishes a stock watch recording transfer. |
-| SHM compatibility | Ports the app-scoped behavior of the supplied SHM Unlocker 1.1.0 to API 102. Use original Samsung-signed apps. Enable their scopes and restart them after changes. Use one SHM module at a time. |
+| 闹钟 | 将小米普通闹钟发到 Galaxy Watch 原生闹钟列表，支持回写时间、启用和删除。手机修改闹钟或重复使用记录 ID 时，会分配新的手表记录 ID。支持常见的每周重复。 |
+| 闹钟响铃 | 同步响铃和停止事件。参考固件上的稍后提醒和关闭仅控制手表提醒。携带有效身份的命令才可控制手机。手机同一次开机期间，即使插件进程重启，停止消息仍可在十分钟内重试。 |
+| 计时提醒 | 在手表显示小米时钟的计时名称和时长。手机端关闭或重新计时要求手表传回本次计时的标识。当前路径覆盖计时完成提醒。 |
+| 就寝唤醒闹钟 | 在手表原生闹钟列表显示小米设定的唤醒闹钟，请在手机编辑。 |
+| 世界时钟 | 同步可匹配的小米时钟城市，覆盖 210 个城市 ID，并保留手表已有城市。 |
+| 睡眠计划（实验） | 将小米时钟的每周就寝计划发送到三星睡眠计划记录。计划在手机编辑，与唤醒闹钟分别设置。 |
+| 勿扰 | 同步开启和关闭状态。当手表提供截止时间时，模块会为自己的手机勿扰规则安排到期。需要给 Watch Sync 授予勿扰权限。 |
+| 原生短信（实验） | 默认短信应用为小米短信时，可让三星插件声明标准 SMS 支持。插件需要已有 Android 短信权限。RCS、MMS 和历史补录仍需验证。 |
+| 镜像时钟通知 | 控制 Galaxy Wearable 转发到手表的时钟通知。确认手表原生响铃正常后，可关闭镜像。 |
+| 日历事件与提醒 | 通过三星原生传输和 Android 日历提供者同步。需要插件的日历权限。传输包含提醒提前量及重复事件信息。 |
+| 小米工作排班 | 将未来 90 天的排班投影到单独的只读日历，供 Galaxy Watch 插件读取。 |
+| 排班提醒 | 使用小米日历当前设置的排班提醒时间，独立开关。 |
+| 手表事件回写 | 控制兼容的手表事件能否写回手机。旧协议中的重复事件保持只读。 |
+| 镜像日历提醒 | 控制 Galaxy Wearable 是否转发小米日历通知。确认手表能原生提醒后，可按需关闭镜像。 |
+| 短信、笔记与待办通知 | 使用三星现有通知桥接。还需在 Galaxy Wearable 的通知设置中选择相应来源应用。 |
+| 待办（实验） | 将小米笔记的简单待办同步到手表原生提醒应用。 |
+| 允许手表修改待办 | 独立选择是否允许从手表创建、编辑、完成和删除关联的简单待办。 |
+| 导入手表录音 | 三星插件完成原生传输后，将录音添加到小米录音机。 |
+| SHM 兼容 | 将参考 SHM Unlocker 1.1.0 的应用内兼容行为接入 API 102。使用三星原签名应用，启用相应作用域后重启。一次启用一个 SHM 模块。 |
 
-## Galaxy Watch coverage
+联系人、通话、三星天气、照片、音乐和原生录音传输可继续通过 Galaxy Wearable 使用，具体可用性取决于固件、地区和权限。持续运行的计时器、完整睡眠模式回写、RCS 和跨设备通话接力仍需适配或验证。
 
-| Feature | Route in this build |
-| --- | --- |
-| Xiaomi Clock | Alarm list, supported alarm edits, ringing, timer completion, wake-up alarm and matched world-clock cities |
-| Modes | DND state and an experimental phone-to-watch weekly sleep schedule |
-| Messages | Experimental native SMS plus independent controls for forwarded notifications |
-| Calendar | Event records and reminder offsets through the Samsung plugin’s Android Calendar Provider bridge, with controls for watch edits and forwarded alerts |
-| Contacts, calls and weather | Existing Galaxy Wearable connection after pairing and permissions |
-| Photos, music and voice recordings | Existing Galaxy Wearable media transfer routes |
-| Samsung Health Monitor | SHM Unlocker compatibility hooks |
-| Xiaomi Notes and tasks | Notes notification forwarding and an experimental native Reminder bridge for simple text to-dos |
-| Camera Controller | Opt-in stock launcher compatibility, Bluetooth Photo preview and shutter for the reference Galaxy Watch build `4.0.00.26`. Paired playback and capture need device validation. |
-| Advanced sync | A running timer, full Sleep Mode write-back, Samsung RCS and cross-device call handoff still require device-specific validation or adapters |
+## 系统应用接入
 
-The Samsung plugin exposes distinct transports for Reminder records, Camera Controller, Gallery and Voice Recorder. The built-in categories link to Galaxy Wearable for the flows it already supports. These flows can vary by firmware, region and permissions.
+### 日历、排班和提醒
 
-### Calendar shifts and recording imports
+带提醒的日历事件会同步日程和提醒提前量。若手表为该事件安排提醒，手表日历负责显示原生通知。Galaxy Wearable 也能独立转发小米日历在手机上发出的通知。可先测试带单次提醒的定时事件，再测试全天或重复事件，然后决定是否关闭镜像日历提醒。
 
-For shifts, select **Xiaomi Calendar 18.0.2.5 (180002050)** and **Galaxy Watch Plugin** in LSPosed. Restart both apps, enable **Sync → Calendar → Events & reminders** and **Xiaomi work shifts**, and reopen Xiaomi Calendar with a subscribed shift cycle. Shift events are generated for the next 90 days, using the system time zone. Work days appear as all-day entries by default. If both shift reminder switches are on, the generated calendar also schedules an at-time reminder. This can appear on the phone alongside the shift card's own alert. A failed source read preserves the last generated entries. When Xiaomi Calendar is running, disabling shift sync clears only the events generated by Watch Sync.
+排班适配小米日历 **18.0.2.5（180002050）**，作用域需包含小米日历和 Galaxy Watch 插件。启用 **同步 → 日历 → 日历事件与提醒** 和 **小米工作排班**，然后重新打开带有已订阅排班的小米日历。未来 90 天的班次按系统时区生成，工作日默认显示为全天事件。如果两处排班提醒都开启，手机上可能同时出现生成的提醒和小米原生提醒。读取失败时保留上次生成的事件。小米日历运行时，关闭排班同步只清理 Watch Sync 自己生成的项目。
 
-For recordings, select **Xiaomi Recorder 8.2.0 (802000)** and **Galaxy Watch Plugin** in LSPosed. Enable **Sync → Xiaomi system apps → Import watch recordings**, open Xiaomi Recorder, and use the stock Samsung transfer on the watch. Watch Sync handles a file after the plugin finishes the transfer and checks its contents before adding a copy to Xiaomi Recorder's library. Imports are one-way and deduplicated. The Samsung transfer remains available if the import cannot access the file. Unavailable import metadata expires after seven days. A verified file with no playable audio is cleared from the import queue. Access after a phone reboot needs paired-device validation.
+### 录音和天气
 
-System apps includes an opt-in preview for Xiaomi Weather 18.0.1.4-R. It validates saved-city order and current, hourly, and daily forecasts, including Samsung’s icon codes and condition text. Weather delivery is paused because Samsung’s remote mode replaces the watch city list and has no verified recovery path that preserves the list. On upgrade the module checks for its own legacy phone data item and retires it when ownership can be confirmed. A watch previously switched to remote mode may still need a recovery path that preserves saved cities.
+录音适配小米录音机 **8.2.0（802000）**。在 LSPosed 选择录音机及 Galaxy Watch 插件，开启 **同步 → 小米系统应用 → 导入手表录音**，打开一次录音机，并在手表使用三星原生传输。模块会验证内容，再单向、去重地添加至小米录音机。无法访问时，三星原有传输仍可使用。等待导入的元数据七天后过期，校验过但没有可播放音频的项目会移出队列。重启后的访问仍待配对验证。
 
-### Xiaomi Notes to-dos
+小米天气 **18.0.1.4-R** 提供可选的手机预览，校验收藏城市顺序、实时天气、逐小时及逐日预报，并转换三星天气的图标和描述。手表下发暂停，因为三星远程模式可能替换原有城市。升级时，模块仅在能确认来源时清理自己的旧天气数据。已切到远程模式的手表仍需要能保留已有城市的恢复路径。
 
-Select **Galaxy Watch Plugin** and **Xiaomi Notes** in LSPosed. The bridge targets the signed Notes **3.3.4.1 (3341)** and Galaxy Watch Plugin **2.2.15.26071051**. Restart both apps, open Watch Sync, and enable **Sync → Notifications → To-dos**. Open Xiaomi Notes once to start its adapter. The ready status confirms a recent merge through the Xiaomi Notes adapter and Samsung plugin. Open the stock Reminder app on the watch to check delivery.
+### 小米笔记待办
 
-Start with a disposable plain-text to-do and leave **Allow watch to-dos to change Notes** off while checking delivery. Enable that separate switch to test creating, completing, and deleting the test to-do from the watch. Basic one-time reminders use the Notes scheduler. The adapter covers the legacy Notes provider's plain-text to-dos, with attachments, checklists, recurring items, all-day records and shared groups outside this path. If Notes stops running, reopen it to restore the connection.
+在 LSPosed 选择小米笔记 **3.3.4.1（3341）** 和 Galaxy Watch 插件 **2.2.15.26071051**。重启两者，开启 **同步 → 通知 → 待办**，再打开一次小米笔记。使用手表原生提醒应用检查同步。界面中的就绪状态来自最近一次成功的手机端合并。
 
-The adapter uses a scoped Notes process and a caller-checked bridge. Failed reads stop the merge. Missing Notes rows do not erase unrelated Samsung records. Matching IDs and modification timestamps are checked before watch changes are applied. Imported watch IDs recover from the Notes row after an interrupted save. Cleanup of old duplicates requires proof of ownership and matching unchanged contents.
+初次验证可以使用一条普通文本待办，确认同步后再单独允许手表修改待办。简单的一次性提醒走小米笔记原生调度。附件、清单、重复、全天以及共享分组暂不在这条路径的范围内。小米笔记进程被停止时，重新打开可恢复连接。
 
-### Camera Controller
+适配器通过校验调用方的跨进程入口访问笔记。读取失败时会停下合并，写入前校验记录 ID 和修改时间。保存中断后，可以按笔记里的标记恢复原手表 ID。只清理能确认由桥接生成且内容匹配的历史重复项。
 
-1. Select **Galaxy Watch Plugin** and **Xiaomi Camera** in LSPosed. The preview adapter targets phone plugin `2.2.15.26071051`, Xiaomi Camera code `680022300`, and the supplied stock watch controller `4.0.00.26`.
-2. Grant **Nearby devices** to the Galaxy Watch plugin and Xiaomi Camera. On the phone, open **Sync → Camera Controller** and enable **Stock Camera Controller (Bluetooth beta)**. Once the bonded watch is reachable, the module sends the controller-specific Bluetooth compatibility value. You can open **Watch camera diagnostics** to check whether it was sent.
-3. Keep the phone unlocked. Open **Camera Controller** on the watch. If HyperOS blocks the phone app from opening in the background, open Xiaomi Camera yourself and leave it in **Photo** mode. Reopen the stock watch controller after a failed session.
-4. Look for the live image and take one test photo on the watch. Confirm it appears in Xiaomi Gallery. Lock the phone or leave Camera and verify the preview stops.
+### 手表原生相机控制器
 
-The beta reads the active Xiaomi preview surface and sends its centre crop as 640×640 H.264 over the bonded watch’s Bluetooth media channel. A separate control connection handles keepalive, pause, resume, keyframes and teardown. It closes when the camera loses focus, the device locks, the watch exits, or the feature is turned off. Preview data travels directly over Bluetooth. The module uses Xiaomi Camera’s Photo shutter and reports success after its capture callback. Wi-Fi Display, watch zoom and focus controls, video recording controls, and thumbnail transfer remain outside this adapter.
+1. 在 LSPosed 中选择 Galaxy Watch 插件和小米相机。参考版本为手机插件 **2.2.15.26071051**、小米相机版本代码 **680022300** 和手表相机控制器 **4.0.00.26**。
+2. 为两个手机应用授予 **附近的设备** 权限，并开启 **同步 → 相机控制器 → 原生相机控制器（蓝牙测试版）**。手表连接后，可在相机诊断里查看兼容信息的发送状态。
+3. 解锁手机后打开手表相机控制器。如果 HyperOS 限制后台打开相机，可以手动打开小米相机并停留在 **拍照** 模式。
+4. 查看手表预览并拍一张照片，确认照片出现在小米相册。锁屏或离开相机后，预览会结束。
 
-**Open Xiaomi Camera from the watch** and **Xiaomi Camera shutter** process commands when the stock controller is already available. **Watch camera diagnostics** reports what the plugin sees. The Bluetooth beta coordinates launch and shutter through its own switch. Turning it off ends the module’s preview without disabling the watch app. A watch app already disabled by an earlier version may need separate recovery.
+预览将小米相机画面中心裁剪为 640×640，以 H.264 经已绑定手表的蓝牙媒体通道发送。控制连接独立处理保活、暂停、恢复、关键帧和断开。快门调用小米相机的原生拍摄流程，并读取拍照回调。Wi-Fi Display、手表变焦、触控对焦、录像和缩略图传输还有待适配。
 
-- [Samsung watch and phone compatibility](https://www.samsung.com/us/support/answer/ANS10004668/)
-- [Samsung Galaxy Watch media syncing](https://www.samsung.com/us/support/troubleshoot/TSG10001576/)
+单独的相机启动和快门选项适用于手表原生控制器已经可用的场景。关闭蓝牙预览会结束模块会话。若控制器已被旧版停用，则可能需要单独恢复。
 
-## Build and validation
+- [三星手表兼容性说明](https://www.samsung.com/us/support/answer/ANS10004668/)
+- [三星手表媒体同步说明](https://www.samsung.com/us/support/troubleshoot/TSG10001576/)
 
-Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
+## 健康与安全
 
-The APK, API 102 metadata, and JVM tests can be checked locally. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+### 在小米运动健康中显示手表
 
-- [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
+将小米运动健康 **3.61.0（361000，`com.mi.health`）** 加入作用域，重新打开 Watch Sync 刷新跨进程授权，开启 **在小米运动健康中显示手表状态** 并重启小米运动健康。设备页会显示 Galaxy Wearable 状态，过期的连接不会继续显示为在线。此状态徽标不参与设备绑定。
+
+### Galaxy Watch 数据写入小米运动健康
+
+在 LSPosed 选择三星健康 **7.1.4.003** 和小米运动健康 **3.61.0**，重启并登录两个应用。打开 **健康 → 健康数据 → 自动注入健康数据**，选择要接收的类型。三星健康收到记录后可以触发自动读取，两端进程可用时也可补扫。HyperOS 强行结束进程后，重新打开相应应用可恢复桥接。
+
+支持回看最多七天，包括步数、心率、血氧、睡眠及可用分期、运动热量，以及步行、跑步、骑行和徒步的摘要。模块通过小米运动健康的原生写入接口导入，并为记录使用独立来源标识。临时数据交接在本机完成，无需 Health Connect。写入的数据遵循小米运动健康的账号和云同步设置。
+
+两个健康方向会分别校验并绑定两端账号。升级或切换账号后，将要继续使用的方向关闭再开启，以确认当前账号。任一账号无法确认时，写入会暂停。
+
+### 小米体脂秤数据写入三星健康
+
+启用两端作用域并登录后，打开 **健康 → 健康数据 → 将体脂秤数据写入三星健康**。这一方向默认关闭，可独立于 Galaxy Watch 数据导入使用。开启 **同时写入身体成分** 时，体脂率、脂肪量和骨骼肌量会随新记录一起写入。
+
+适配小米运动健康 Eco 设备列表中能够验证归属的云麦及华米系体脂秤，最多补录最近 30 天的 256 条匹配记录。仅通过插件登记且无法验证测量对象的设备、手工录入、次要用户资料及其他设备类型暂不导入。
+
+记录通过三星健康的原生体重数据接口写入，并附来源备注。已有同一时刻的记录会保留。失败记录可以独立重试，不会使后续测量卡住。两端都需可用，记录遵循三星健康自身的账号和云端设置。
+
+### 延长解锁
+
+在健康页的 **手机安全 → 打开延长解锁** 进入。系统允许时会打开 Google 的登记页面，否则进入 Android 安全设置。实际入口取决于系统版本和设备。 [Android 延长解锁](https://support.google.com/android/answer/9075927)
+
+### 三星健康增强
+
+**健康 → 三星健康增强** 包含 SHM Unlocker 与本地功能地区。地区功能适配三星原签名的 **三星健康 7.1.0.053 国际版**。把 `com.sec.android.app.shealth` 加入作用域，选择地区后重启三星健康。改动只用于本地功能的 CSC 和 MCC。三星账号地区、开发者密钥、SDK 校验和授权仍采用三星健康自己的流程。 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123)
+
+## 配对健康检查
+
+在 **状态** 页点按 **一键配置配对应用** 并在 Root 管理器中确认。模块会查找已安装的 Wear OS 中国版或国际版、Galaxy Wearable、对应或统一版手表管理器，以及三星健康。授权前会校验签名。多个管理器同时存在时，优先使用唯一正在运行的版本。手表管理器由 Galaxy Wearable 的配对流程安装，一键准备支持的管理器范围大于具体的同步适配范围。
+
+一键配置会处理附近设备等配对所需权限，并按已启用功能为兼容插件配置短信、日历、媒体、通知访问或勿扰访问。状态页显示自启动、后台 AppOps 和 Doze 的处理结果。手表连接状态还需要对端具备原生闹钟或计时器能力。
+
+**原生电量和性能策略** 适配小米电量和性能 **4.2.00（40200）**。在 LSPosed 选中 `com.miui.powerkeeper` 后重启。已准备且签名正确的应用，在没有既存电量设置时会使用「无限制」。可选的开机任务会恢复后台设置并重新绑定已授权的通知监听。支持的桥接授权也会在开机时刷新。划掉最近任务或重启后的实际保活仍受 HyperOS 和伴侣应用影响，需要真机回归。
+
+- [三星统一手表管理器](https://galaxystore.samsung.com/detail/com.samsung.wearable.watchuniteplugin)
+- [小米应用后台自启动说明](https://www.mi.com/uk/support/faq/details/KA-507608/)
+
+## 构建与验证
+
+使用 JDK 17 或更新版本和 Android SDK 37.2。项目内置 Gradle 9.6.1 Wrapper。
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.19.5 已通过 JVM 单测及 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+
+- [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)
-
-### Calendar reminders
-
-An event record carries its schedule and its reminder offset. Those fields go through Calendar sync. If the watch schedules the synced reminder, its Calendar app owns the resulting watch notification. A Xiaomi Calendar notification firing on the phone can also be forwarded separately by Galaxy Wearable. **Mirrored event alerts** controls only that second route. Test an upcoming timed event with one reminder, then an all-day or repeating event, before changing the mirrored setting. Clock alarms and bedtime wake-up alarms use the separate Clock category.
-
-## Xiaomi Health
-
-The third tab controls a separate LSPosed hook for Xiaomi Health 3.61.0, package `com.mi.health`, version code `361000`. Add that app to the module scope, reopen Watch Sync to grant its bridge URI, enable **Watch status in Xiaomi Health**, and restart Xiaomi Health. The Devices tab shows a Galaxy Wearable badge. The badge checks the latest Galaxy Watch plugin result, expires a stale connection, and leaves Xiaomi Health’s pairing and device database alone.
-
-### Automatic Galaxy Watch health data insertion
-
-Add the signed **Samsung Health 7.1.4.003** and **Xiaomi Health 3.61.0** to the LSPosed scope, then restart both apps and sign in to both health apps. Turn on **Health → Xiaomi Health → Automatic health data insertion** and select the data types you want. Once both apps have initialized, the module reads new Galaxy Watch records after Samsung Health's write callback. Xiaomi Health's loaded adapter invokes its own record writer when records are ready. Opening either app can also trigger a catch-up read while Samsung Health's companion process is available.
-
-The adapter looks back up to seven days. It supports steps, recorded heart rate and blood oxygen values, sleep with available stages, workout calories, and walking, running, cycling and hiking summaries. Existing Xiaomi records keep their own source identifier. The native Xiaomi record keys make rereading the same timestamps idempotent. The handoff is local and temporary. Xiaomi Health applies its usual account and cloud settings to the inserted records.
-
-The direct path requires neither Health Connect nor a replacement app on the watch. Once enabled, it runs as the two original apps become available. If HyperOS stops both app processes, normal watch delivery or opening Samsung Health again can restart the source. The write side also needs Xiaomi Health’s process and account to be available. End-to-end behavior with paired hardware has not been verified.
-
-Health bridges bind each direction to the verified Xiaomi and Samsung accounts. When upgrading from 0.19.2 or after changing accounts, turn the desired health direction off and back on to confirm the current accounts. The bridge pauses if either identity is unavailable.
-
-### Xiaomi scale records in Samsung Health
-
-Select **Xiaomi Health 3.61.0** and **Samsung Health 7.1.4.003** in LSPosed. Restart both apps after setting their scopes and sign in to both. Under **Health → Xiaomi Health**, enable **Write scale data to Samsung Health** and leave **Include body composition** on to import the optional measurements. The reverse switch starts off and works independently of Galaxy Watch imports.
-
-The adapter recognizes supported Yunmai and Huami scales that Xiaomi identifies as owned devices in its Eco registry. History from plugin-only scales waits for a way to verify the measurement profile. It watches the native weight writer for successful saves and looks back up to 30 days (the latest 256 matching records). It sends weight, the original measurement time and time zone, and available body fat percentage, fat mass and skeletal muscle mass. Manual entries, measurements for secondary scale profiles, and other accessory types are outside this adapter.
-
-Samsung Health saves the records through its own weight store with an import note. Existing same-time records are preserved, including edits made in Samsung Health. Body composition applies to newly imported records. Failed measurements retry independently without holding up later measurements. Existing records follow the destination app's usual account and cloud settings. The temporary local handoff uses the two original apps and does not use Health Connect. Both app processes need to be available. Storage and display on a physical phone still need validation.
-
-## Extend Unlock
-
-On the third tab, select **Phone security → Open Extend Unlock**. Watch Sync opens Google’s enrollment page when Android permits it and opens Android security settings when the direct entry is unavailable. On builds that expose Extend Unlock, confirm your screen lock and choose **Trusted devices**. [Android Extend Unlock](https://support.google.com/android/answer/9075927)
-
-## Samsung Health tweaks
-
-**Health → Samsung Health tweaks** contains the separate **SHM Unlocker** and **Local feature region** switches. To set a local feature region, select Samsung Health (`com.sec.android.app.shealth`) in LSPosed, enable the regional setting and choose a region. Restart Samsung Health after setup or a region change. This targets Samsung Health `7.1.0.053` Global with a Samsung release signature.
-
-The optional override covers the app’s local feature CSC and MCC reads. Samsung account country, developer-key verification, SDK access checks, and consent continue through Samsung Health. The adaptation uses [SHealth Tweak 2.0.0](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) under the MIT license. The original license is bundled with the source and APK.
-
-## Pairing health check
-
-On **Status**, tap **Prepare pairing apps** and approve Watch Sync in your root manager. The helper discovers installed Wear OS China or Global, Galaxy Wearable, Samsung's model-specific or unified Watch Manager, and Samsung Health. It checks the APK signatures before granting any permission. When several managers are installed, it selects the uniquely running manager. Open the paired device in Galaxy Wearable if the selection is ambiguous, then run the check again. Galaxy Wearable's pairing flow installs the manager for the device. The preparation feature supports more manager packages than the version-specific synchronization hooks.
-
-The action grants nearby-device and other pairing essentials declared by supported apps. On the compatible sync plugin, it selects additional SMS, calendar, media, notification listener and DND access based on enabled features. Existing grants are preserved. Preparation tries Xiaomi’s autostart setting and reports the result alongside background AppOps and Doze status.
-
-The connection badge checks that a reachable node also advertises the stock Watch Alarm or Timer capability. A reachable node without either capability shows **Watch sync unverified**. Rerunning preparation preserves the boot recovery setting you selected.
-
-For **Native PowerKeeper policy**, enable `com.miui.powerkeeper` (Battery and Performance) in the module scope, then reboot. The signed Xiaomi **4.2.00** build, version code **40200**, is supported. The hook applies No restrictions to prepared, signed packages that have no saved Xiaomi battery policy. The optional startup job reapplies Android background settings and rebinds already-authorized notification listeners. The status page shows the latest result by package. Bridge URI grants for supported integrations are refreshed independently on boot.
-
-The app now covers the setup and policy changes that let services run after their Recents task is removed. HyperOS Launcher, device memory pressure and individual companion implementations also affect survival. The actual swipe-and-reboot behavior still needs a paired Xiaomi and Watch test.
-
-- [Samsung unified Watch Manager](https://galaxystore.samsung.com/detail/com.samsung.wearable.watchuniteplugin)
-- [Xiaomi Background autostart](https://www.mi.com/uk/support/faq/details/KA-507608/)
