@@ -18,6 +18,8 @@ public final class SyncProvider extends ContentProvider {
     static final Uri URI = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".state");
     static final Uri CLOCK_EVENT = URI.buildUpon().appendPath("clock").build();
     static final Uri PHONE_EVENT = URI.buildUpon().appendPath("phone").build();
+    static final Uri HYPERMODES_EVENT = URI.buildUpon().appendPath("hypermodes").build();
+    static final Uri HYPERMODES_COMMAND_EVENT = URI.buildUpon().appendPath("hypermodes-command").build();
     static final Uri COMMAND_EVENT = URI.buildUpon().appendPath("command").build();
     static final Uri CAMERA_EVENT = URI.buildUpon().appendPath("camera").build();
     static final Uri CAMERA_STATE_EVENT = URI.buildUpon().appendPath("camera-state").build();
@@ -29,6 +31,8 @@ public final class SyncProvider extends ContentProvider {
     static final Uri RECORDING_EVENT = URI.buildUpon().appendPath("recording").build();
     static final int MAX_PAYLOAD = 160_000;
     private final ArrayList<Bundle> commands = new ArrayList<>();
+    private Bundle hyperModesBedtimeCommand;
+    private long lastHyperModesCommandAt;
     private long nextCommandId = 0;
     private final CameraShutterSlot cameraShutter = new CameraShutterSlot();
     private Bundle previewRequest;
@@ -100,6 +104,39 @@ public final class SyncProvider extends ContentProvider {
                     }
                     result.putBoolean("alarm_identity", state.getBoolean("alarm_identity", false));
                     return result;
+                }
+                case "hypermodes_bedtime" -> {
+                    require(plugin);
+                    var snapshot = HyperModesSource.read(context, false);
+                    if (snapshot == null) return Bundle.EMPTY;
+                    Bundle result = new Bundle();
+                    result.putBoolean("active", snapshot.bedtimeActive());
+                    result.putLong("changed_at", snapshot.changedAt());
+                    return result;
+                }
+                case "hypermodes_changed" -> {
+                    require(HyperModesSource.PACKAGE.equals(caller)
+                        && Config.trustedForSync(info, HyperModesSource.PACKAGE));
+                    notifyAt(HYPERMODES_EVENT);
+                }
+                case "hypermodes_queue_bedtime" -> {
+                    require(plugin);
+                    if (extras == null || !extras.containsKey("active")) return Bundle.EMPTY;
+                    long time = extras.getLong("issued_at");
+                    if (time <= lastHyperModesCommandAt
+                            || !HyperModesSource.freshWatchCommand(time, System.currentTimeMillis())) return Bundle.EMPTY;
+                    lastHyperModesCommandAt = time;
+                    hyperModesBedtimeCommand = new Bundle();
+                    hyperModesBedtimeCommand.putBoolean("active", extras.getBoolean("active"));
+                    hyperModesBedtimeCommand.putLong("issued_at", time);
+                    notifyAt(HYPERMODES_COMMAND_EVENT);
+                }
+                case "hypermodes_take_bedtime" -> {
+                    require(HyperModesSource.PACKAGE.equals(caller)
+                        && Config.trustedForSync(info, HyperModesSource.PACKAGE));
+                    Bundle result = hyperModesBedtimeCommand;
+                    hyperModesBedtimeCommand = null;
+                    return result == null ? Bundle.EMPTY : result;
                 }
                 case "queue" -> {
                     require(plugin);
@@ -203,7 +240,8 @@ public final class SyncProvider extends ContentProvider {
                     require(plugin || clock);
                     if (arg == null || !arg.matches("[a-z_]{1,30}")) return null;
                     if ("connection".equals(arg) || "camera".equals(arg) || "camera_gate".equals(arg)
-                            || "camera_preview".equals(arg) || "weather".equals(arg)) require(plugin);
+                            || "camera_preview".equals(arg) || "weather".equals(arg)
+                            || "hypermodes".equals(arg)) require(plugin);
                     state.edit().putString("status_" + arg, bounded(extras, "value"))
                         .putLong("status_time_" + arg, System.currentTimeMillis()).apply();
                 }

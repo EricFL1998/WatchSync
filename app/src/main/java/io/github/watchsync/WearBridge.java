@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -24,6 +26,8 @@ final class WearBridge {
     static final int WAKE_ID = 1_600_000_001;
     static final String GMS = "com.google.android.gms.wearable.";
     static final String DND_PATH = "/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now";
+    private static final String BEDTIME_STATE_PATH = "/w_module_sec_watch_setting/bedtime/turn_on_now";
+    private static final String HYPERMODES_BEDTIME_OWNER = "hypermodes_bedtime_owner";
     private static final String ALARM_ITEM = "/c_alarm/item/";
     private static final String CLOCK_INFO = "/c_alarm/clockpackage_info";
     static final String ALARM_CAPABILITY = "/w_alarm/capability";
@@ -37,6 +41,9 @@ final class WearBridge {
     private final SharedPreferences ledger;
     private final java.util.concurrent.ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final java.util.concurrent.ScheduledExecutorService cameraWorker = Executors.newSingleThreadScheduledExecutor();
+    private final java.util.concurrent.ExecutorService hyperModesWorker = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean hyperModesRefreshQueued = new AtomicBoolean();
+    private final AtomicLong hyperModesConnectionVersion = new AtomicLong();
     final StockWatchCamera stockCamera;
     final WeatherBridge weather;
     private final Map<Integer, String> sentPayloads = new java.util.concurrent.ConcurrentHashMap<>();
@@ -50,9 +57,12 @@ final class WearBridge {
     private DndState lastDnd;
     private String lastCities;
     private String lastSleepSchedule;
+    private HyperModesDelivery lastHyperModesDelivery;
+    private volatile String lastHyperModesStatus;
     private long lastCameraLaunch;
 
     private record DndState(int filter, int duration, long end) { }
+    private record HyperModesDelivery(String node, boolean active, long changedAt, long connectionVersion) { }
 
     WearBridge(Context context, ClassLoader loader, SharedPreferences options) {
         this.context = context;
@@ -96,6 +106,12 @@ final class WearBridge {
                 refresh();
             }));
         } catch (RuntimeException e) { Log.w("WatchSync", "Module observer unavailable", e); }
+        WatchModule.safely("HyperModes observer", () -> context.getContentResolver().registerContentObserver(
+            Settings.Global.getUriFor(HyperModesSource.MODES_KEY), false, ClockBridge.observe(() -> {
+                refreshHyperModes();
+            })));
+        WatchModule.safely("HyperModes hook observer", () -> context.getContentResolver().registerContentObserver(
+            SyncProvider.HYPERMODES_EVENT, false, ClockBridge.observe(this::refreshHyperModes)));
         WatchModule.safely("stock Watch7 camera observer", stockCamera::attach);
         options.registerOnSharedPreferenceChangeListener(optionListener);
         // New Watch connections may come while neither phone application UI is open.
@@ -105,6 +121,7 @@ final class WearBridge {
     void refresh() { worker.execute(this::reconcileSafely); }
 
     void onConnectionChanged() {
+        hyperModesConnectionVersion.incrementAndGet();
         worker.schedule(this::reconcileSafely, 2, TimeUnit.SECONDS);
         stockCamera.refreshAfterConnection();
         weather.refresh();
@@ -116,6 +133,7 @@ final class WearBridge {
         reportConnection();
         if (!clockStops.isEmpty()) WatchModule.safely("retry native Clock alerts", this::flushClockStops);
         WatchModule.safely("native DND sync", this::sendDnd);
+        refreshHyperModes();
         Bundle state;
         try {
             state = SyncProvider.call(context, "get_clock", null, null);
@@ -434,6 +452,109 @@ final class WearBridge {
         put(item);
         lastDnd = next;
         status("modes", "dnd_queued");
+    }
+
+    private void refreshHyperModes() {
+        if (on(Config.HYPERMODES_SLEEP) || lastHyperModesStatus != null || ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
+            if (!hyperModesRefreshQueued.compareAndSet(false, true)) return;
+            hyperModesWorker.execute(() -> {
+                hyperModesRefreshQueued.set(false);
+                syncHyperModesSafely();
+            });
+        }
+    }
+
+    private void syncHyperModesSafely() {
+        try {
+            syncHyperModesBedtime();
+        } catch (Exception | LinkageError error) {
+            setHyperModesStatus("waiting_watch");
+            Log.d("WatchSync", "HyperModes bedtime transport unavailable", error);
+        }
+    }
+
+    private void syncHyperModesBedtime() throws Exception {
+        if (!on(Config.HYPERMODES_SLEEP)) {
+            lastHyperModesDelivery = null;
+            if (ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
+                ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
+            }
+            if (lastHyperModesStatus != null) setHyperModesStatus(null);
+            return;
+        }
+        Bundle source = SyncProvider.call(context, "hypermodes_bedtime", null, null);
+        if (source == null || !source.containsKey("active")) {
+            lastHyperModesDelivery = null;
+            setHyperModesStatus("waiting_source");
+            return;
+        }
+        Set<String> connected = nodes();
+        if (connected.size() != 1) {
+            lastHyperModesDelivery = null;
+            setHyperModesStatus("waiting_watch");
+            return;
+        }
+        String node = connected.iterator().next();
+        boolean active = source.getBoolean("active");
+        long changedAt = source.getLong("changed_at", 0L);
+        HyperModesDelivery next = new HyperModesDelivery(node, active, changedAt, hyperModesConnectionVersion.get());
+        if (next.equals(lastHyperModesDelivery)) return;
+        if (!active && !node.equals(ledger.getString(HYPERMODES_BEDTIME_OWNER, null))) {
+            lastHyperModesDelivery = next;
+            setHyperModesStatus("idle");
+            return;
+        }
+        Uri uri = new Uri.Builder().scheme("wear").authority(node).path(BEDTIME_STATE_PATH).build();
+        Object existing = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class}, uri));
+        if (existing == null || !uri.equals(Reflect.invoke(existing, "getUri", NONE))) {
+            setHyperModesStatus("waiting_watch");
+            return;
+        }
+        // Samsung updates the watch-owned item. Copy its map to retain any other settings.
+        Class<?> wrappedType = type(GMS + "v");
+        Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
+        Object map = Reflect.get(wrapped, "b");
+        boolean unchanged = active == (Boolean) Reflect.invoke(map, "d",
+            new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
+        if (!unchanged && on(Config.HYPERMODES_SLEEP)) {
+            Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+            putBoolean(update, "booleanIsChecked", active);
+            putString(update, "from", "phone");
+            putLong(update, "time", System.currentTimeMillis());
+            put(update);
+            if (active) ledger.edit().putString(HYPERMODES_BEDTIME_OWNER, node).apply();
+        }
+        if (!active) ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
+        lastHyperModesDelivery = next;
+        setHyperModesStatus("ready");
+    }
+
+    private void setHyperModesStatus(String value) {
+        if (java.util.Objects.equals(lastHyperModesStatus, value)) return;
+        if (status("hypermodes", value == null ? "" : value)) lastHyperModesStatus = value;
+    }
+
+    void onHyperModesBedtimeItem(Object item) throws Exception {
+        if (!on(Config.HYPERMODES_SLEEP)) return;
+        Uri uri = (Uri) Reflect.invoke(item, "getUri", NONE);
+        if (uri == null || !"wear".equals(uri.getScheme()) || uri.getHost() == null
+                || !BEDTIME_STATE_PATH.equals(uri.getPath())) return;
+        Object wrapped = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
+        Object map = Reflect.get(wrapped, "b");
+        if (!"watch".equals(Reflect.invoke(map, "l", new Class<?>[]{String.class}, "from"))) return;
+        long issuedAt = (Long) Reflect.invoke(map, "k", new Class<?>[]{String.class, long.class}, "time", 0L);
+        if (!HyperModesSource.freshWatchCommand(issuedAt, System.currentTimeMillis())) return;
+        Class<?>[] booleanValue = {String.class, boolean.class};
+        boolean active = (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", false);
+        if (active != (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", true)) return;
+        String node = uri.getHost();
+        hyperModesWorker.execute(() -> WatchModule.safely("receive watch bedtime", () -> {
+            if (!on(Config.HYPERMODES_SLEEP) || !nodes().equals(Set.of(node))) return;
+            Bundle request = new Bundle();
+            request.putLong("issued_at", issuedAt);
+            request.putBoolean("active", active);
+            SyncProvider.call(context, "hypermodes_queue_bedtime", null, request);
+        }));
     }
 
     boolean handleMessage(Object message, boolean timer) throws Exception {

@@ -123,9 +123,32 @@
     <string name="dnd_queued">DND state queued by the Samsung plugin</string>
     <string name="wake_up_default">Wake-up alarm</string>
     <string name="watch_dnd_rule">Galaxy Watch DND</string>
-    <string name="modes_summary">Sleep schedule and Do Not Disturb</string>
+    <string name="modes_summary">Sleep, custom modes, automations, and Do Not Disturb</string>
     <string name="sleep_schedule">Sleep schedule (experimental)</string>
     <string name="sleep_schedule_summary">Send the Xiaomi bedtime schedule to the watch. Edit it on the phone.</string>
+    <string name="hypermodes_sleep">Sleep mode</string>
+    <string name="hypermodes_sleep_summary">Sync sleep mode between HyperModes and your Galaxy Watch. For watch controls, enable the HyperModes scope in LSPosed and open HyperModes.</string>
+    <string name="hypermodes_modes">Sync modes</string>
+    <string name="hypermodes_modes_unavailable">Custom modes require a native Samsung sync connection.</string>
+    <string name="hypermodes_missing">Install HyperModes on your phone to enable this bridge.</string>
+    <string name="hypermodes_waiting_source">Waiting for HyperModes configuration</string>
+    <string name="hypermodes_waiting_watch">Waiting for the watch’s sleep mode connection</string>
+    <string name="hypermodes_idle">Waiting for HyperModes to enter sleep mode</string>
+    <string name="hypermodes_sent">Watch sleep state submitted</string>
+    <string name="hypermodes_source_counts">%1$s · %2$s</string>
+    <string name="hypermodes_automations">Sync automations</string>
+    <string name="hypermodes_automations_host_missing">Samsung Modes and Routines is missing from the phone.</string>
+    <string name="hypermodes_automations_host_unverified">Couldn’t verify the phone app’s signing certificate.</string>
+    <string name="hypermodes_automations_signature_mismatch">The installed Modes and Routines app has a different signing certificate from Samsung’s.</string>
+    <string name="hypermodes_automations_transport_unavailable">The Samsung-signed phone app is installed. Native automation sync is unavailable.</string>
+    <plurals name="hypermodes_mode_count">
+        <item quantity="one">%d phone mode</item>
+        <item quantity="other">%d phone modes</item>
+    </plurals>
+    <plurals name="hypermodes_routine_count">
+        <item quantity="one">%d enabled routine</item>
+        <item quantity="other">%d enabled routines</item>
+    </plurals>
     <string name="sleep_queued">Sleep schedule queued by the Samsung plugin</string>
     <string name="stock_sync">Built-in Galaxy Wearable sync</string>
     <string name="stock_sync_summary">Contacts, calls, weather and media</string>

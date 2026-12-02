@@ -123,9 +123,30 @@
     <string name="dnd_queued">三星插件已将勿扰状态加入同步队列</string>
     <string name="wake_up_default">起床闹钟</string>
     <string name="watch_dnd_rule">Galaxy Watch 勿扰模式</string>
-    <string name="modes_summary">就寝计划和勿扰模式</string>
+    <string name="modes_summary">睡眠模式、自定义模式、自动化和勿扰</string>
     <string name="sleep_schedule">就寝计划（实验性）</string>
     <string name="sleep_schedule_summary">将小米时钟的就寝计划发送至手表。请在手机上编辑。</string>
+    <string name="hypermodes_sleep">睡眠模式</string>
+    <string name="hypermodes_sleep_summary">在 HyperModes 和 Galaxy Watch 之间同步睡眠模式。如需从手表控制手机，请在 LSPosed 勾选 HyperModes 作用域并打开 HyperModes。</string>
+    <string name="hypermodes_modes">同步模式</string>
+    <string name="hypermodes_modes_unavailable">自定义模式需要接通三星原生同步。</string>
+    <string name="hypermodes_missing">在手机上安装 HyperModes 后可开启此功能。</string>
+    <string name="hypermodes_waiting_source">等待 HyperModes 配置</string>
+    <string name="hypermodes_waiting_watch">等待手表建立睡眠模式连接</string>
+    <string name="hypermodes_idle">等待 HyperModes 进入睡眠模式</string>
+    <string name="hypermodes_sent">已提交手表睡眠状态</string>
+    <string name="hypermodes_source_counts">%1$s · %2$s</string>
+    <string name="hypermodes_automations">同步自动化</string>
+    <string name="hypermodes_automations_host_missing">手机未安装三星「模式和日常程序」。</string>
+    <string name="hypermodes_automations_host_unverified">无法确认手机端应用的签名证书。</string>
+    <string name="hypermodes_automations_signature_mismatch">手机端「模式和日常程序」的签名与三星原版不匹配。</string>
+    <string name="hypermodes_automations_transport_unavailable">已安装三星签名的手机端，原生自动化同步尚未接通。</string>
+    <plurals name="hypermodes_mode_count">
+        <item quantity="other">%d 个手机模式</item>
+    </plurals>
+    <plurals name="hypermodes_routine_count">
+        <item quantity="other">%d 条已启用的日常程序</item>
+    </plurals>
     <string name="sleep_queued">三星插件已将就寝计划加入同步队列</string>
     <string name="stock_sync">Galaxy Wearable 自带同步</string>
     <string name="stock_sync_summary">联系人、通话、天气和媒体</string>

@@ -29,6 +29,7 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | World clocks | Sends matched cities from Xiaomi Clock. The mapping covers 210 city IDs. Existing watch cities are preserved. |
 | Sleep schedule (experimental) | Sends a weekly Xiaomi Clock bedtime schedule to the watch through Samsung’s sleep schedule record. Edit it on the phone. This is separate from the wake-up alarm. |
 | Do Not Disturb | Exchanges on and off state with the watch. When the watch supplies an end time, the module schedules expiry for its own phone DND rule. Grant DND access from the app. |
+| Sleep mode | Enable Sleep mode under Sync → Modes. Watch Sync uses the Samsung plugin’s native sleep settings channel and forwards sleep changes from the watch to HyperModes. |
 | Native SMS (experimental) | Lets the Samsung plugin advertise standard SMS support with Xiaomi Messages as the default. The plugin must already have Android's SMS permissions. Samsung RCS, MMS behavior, and history backfill require further validation. |
 | Mirror clock notifications | Controls the Galaxy Wearable copy of Xiaomi Clock notifications. Confirm native ringing on the watch before turning this off. |
 | Events & reminders | Uses the native Samsung Calendar transport with Android Calendar Provider and the plugin’s Calendar permission. The plugin includes event reminder offsets and recurring-event information. |
@@ -58,6 +59,12 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | Advanced sync | A running timer, full Sleep Mode write-back, Samsung RCS and cross-device call handoff still require device-specific validation or adapters |
 
 The Samsung plugin exposes distinct transports for Reminder records, Camera Controller, Gallery and Voice Recorder. The built-in categories link to Galaxy Wearable for the flows it already supports. These flows can vary by firmware, region and permissions.
+
+Add the officially signed HyperModes app and the Galaxy Watch plugin to the Watch Sync scope in LSPosed. Open HyperModes to start its process for watch controls. Incoming sleep changes use HyperModes’ configuration commit, after which HyperModes applies its sleep mode. A settings observer picks up phone changes from background triggers.
+
+The updated HyperModes schema records a version, a revision, and the last active-mode change time. Watch Sync also reads legacy configurations. The current Xiaomi pairing path supports sleep state. The native custom-mode catalog, controls from the watch, and routine lists and run requests require a compatible Samsung Modes and Routines phone host for transport.
+
+Sync modes and Sync automations appear under Modes and require a working native Samsung sync connection.
 
 ### Calendar shifts and recording imports
 

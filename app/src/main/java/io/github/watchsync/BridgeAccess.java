@@ -10,7 +10,7 @@ final class BridgeAccess {
     static void grant(Context context) {
         int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
         for (String pkg : new String[]{Config.CLOCK, Config.CAMERA, Config.WATCH, Config.XIAOMI_HEALTH,
-                Config.NOTES_APP, Config.RECORDER_APP, Config.SAMSUNG_HEALTH}) {
+                Config.NOTES_APP, Config.RECORDER_APP, Config.SAMSUNG_HEALTH, HyperModesSource.PACKAGE}) {
             if (Config.trustedForSync(Config.info(context, pkg), pkg)) {
                 try {
                     context.grantUriPermission(pkg, SyncProvider.URI, flags);

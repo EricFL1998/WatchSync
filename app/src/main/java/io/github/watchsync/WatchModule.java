@@ -44,7 +44,8 @@ public final class WatchModule extends XposedModule {
             || Config.NOTES_APP.equals(pkg) || Config.XIAOMI_HEALTH.equals(pkg)
             || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
             || Config.SAMSUNG_HEALTH.equals(pkg) || Config.CAMERA.equals(pkg)
-            || Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg) || PairingPolicy.POWERKEEPER.equals(pkg));
+            || Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg) || PairingPolicy.POWERKEEPER.equals(pkg)
+            || HyperModesSource.PACKAGE.equals(pkg));
         if (!main && !stockNotificationProcess && !samsungHealthRemote && !xiaomiHealthDevice) return;
         try {
             Method create = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
@@ -67,6 +68,12 @@ public final class WatchModule extends XposedModule {
 
     private void initialize(Context app, String pkg, ClassLoader loader, SharedPreferences prefs) {
         var info = Config.info(app, pkg);
+        if (HyperModesSource.PACKAGE.equals(pkg)) {
+            if (Config.trustedForSync(info, HyperModesSource.PACKAGE)) {
+                HyperModesHook.install(this, app, loader, prefs);
+            }
+            return;
+        }
         if (Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg)) {
             if (Config.signed(info, Config.SAMSUNG_SIGNER) && prefs.getBoolean(Config.HEALTH, false)) {
                 if (Config.SHM.equals(pkg)) ShmCompat.installPhone(this, loader);
@@ -257,6 +264,16 @@ public final class WatchModule extends XposedModule {
         safely("native calendar", () -> CalendarBridge.install(this, loader, app, prefs));
         installFeature("Xiaomi todos", () -> ReminderBridge.installPlugin(this, app, loader, prefs));
         installFeature("Watch recordings", () -> RecordingBridge.installPlugin(this, app, loader, prefs));
+        safely("watch bedtime hook", () -> {
+            Class<?> listener = Reflect.type(loader,
+                "com.samsung.android.companionservice.settings.SettingsWearableListenerService");
+            hook(Reflect.method(listener, "processDataItem", Reflect.type(loader, WearBridge.GMS + "r")))
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    safely("read watch bedtime", () -> wear.onHyperModesBedtimeItem(chain.getArg(0)));
+                    return result;
+                });
+        });
         safely("alarm availability record", () -> {
             Class<?> info = Reflect.type(loader, "com.samsung.android.companionapps.alarm.model.ClockPackageInfo");
             hook(Reflect.method(info, "createDataItem")).intercept(chain -> {

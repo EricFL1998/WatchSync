@@ -17,6 +17,7 @@ final class Config {
     static final String UNIFIED = "com.samsung.wearable.watchuniteplugin";
     static final String SHM = "com.samsung.android.shealthmonitor";
     static final String SAMSUNG_HEALTH = "com.sec.android.app.shealth";
+    static final String SAMSUNG_ROUTINES = "com.samsung.android.app.routines";
     static final String XIAOMI_HEALTH = "com.mi.health";
     static final String XIAOMI_HEALTH_KIT = "com.xiaomi.healthkit";
     static final String SCALE_EXPORT = "xiaomi_scale_export";
@@ -33,6 +34,7 @@ final class Config {
     static final String DND = "dnd";
     static final String BEDTIME = "bedtime";
     static final String SLEEP_SCHEDULE = "sleep_schedule";
+    static final String HYPERMODES_SLEEP = "hypermodes_bedtime"; // Preserve the existing sleep bridge setting.
     static final String MSG = "messages";
     static final String SMS = "native_sms";
     static final String CALENDAR = "calendar";
@@ -58,6 +60,7 @@ final class Config {
     static final String SAMSUNG_HEALTH_SIGNER = "b9a42dd5fc4e054889ae4127a6274cec64e75c41733d42f5991e7019f9ea5caf";
     static final String CLOCK_SIGNER = "c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025";
     private static final String XIAOMI_APPS_SIGNER = "d45f076fe23a1a5b7f486e3ff41547a2023dbfe1fe73353b1e48ebdfed72cc6f";
+    private static final String HYPERMODES_SIGNER = "f6c1718c6a9ecc4a28b7cdad2b54969848d93271fc03a78d5c5721d29cad8791";
 
     enum SyncCategory {
         CLOCK("category_clock"),
@@ -84,12 +87,22 @@ final class Config {
             case ALARMS, RING, TIMERS, BEDTIME, WORLD, CLOCK_MIRROR -> SyncCategory.CLOCK;
             case SMS, MSG -> SyncCategory.MESSAGES;
             case EVENTS, EVENT_WRITES, CALENDAR, SHIFTS, SHIFT_ALERTS -> SyncCategory.CALENDAR;
-            case SLEEP_SCHEDULE, DND -> SyncCategory.MODES;
+            case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP -> SyncCategory.MODES;
             case NOTES, TODOS, TODO_WRITES -> SyncCategory.NOTIFICATIONS;
             case CAMERA_PREVIEW, CAMERA_OPEN, CAMERA_SHUTTER, CAMERA_PROBE -> SyncCategory.CAMERA;
             case RECORDINGS, WEATHER -> SyncCategory.SYSTEM_APPS;
             default -> null;
         };
+    }
+
+    enum RoutinesHostStatus {
+        ABSENT, UNVERIFIED, SIGNATURE_MISMATCH, SAMSUNG_SIGNED
+    }
+
+    static RoutinesHostStatus routinesHostStatus(String signer) {
+        if (signer == null) return RoutinesHostStatus.ABSENT;
+        if (signer.isEmpty()) return RoutinesHostStatus.UNVERIFIED;
+        return SAMSUNG_SIGNER.equals(signer) ? RoutinesHostStatus.SAMSUNG_SIGNED : RoutinesHostStatus.SIGNATURE_MISMATCH;
     }
 
     static boolean enabled(SharedPreferences options, String feature, boolean defaultValue) {
@@ -146,6 +159,7 @@ final class Config {
             case CALENDAR_APP, WEATHER_APP -> XIAOMI_APPS_SIGNER;
             case WATCH -> SAMSUNG_SIGNER;
             case SAMSUNG_HEALTH -> SAMSUNG_HEALTH_SIGNER;
+            case HyperModesSource.PACKAGE -> HYPERMODES_SIGNER;
             default -> null;
         };
         return expectedSigner != null && expectedSigner.equals(signer);

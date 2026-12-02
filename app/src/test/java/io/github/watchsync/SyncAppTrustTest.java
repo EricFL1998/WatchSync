@@ -1,11 +1,20 @@
 package io.github.watchsync;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 public class SyncAppTrustTest {
+    @Test public void routinesHostStatusDistinguishesMissingUnreadableAndReSignedPackages() {
+        String watchSyncDebugSigner = "b84531f8dc2246335329e64946d7ce996201fc02bce482b4ef3c32f0951d4b1c";
+        assertEquals(Config.RoutinesHostStatus.ABSENT, Config.routinesHostStatus(null));
+        assertEquals(Config.RoutinesHostStatus.UNVERIFIED, Config.routinesHostStatus(""));
+        assertEquals(Config.RoutinesHostStatus.SIGNATURE_MISMATCH, Config.routinesHostStatus(watchSyncDebugSigner));
+        assertEquals(Config.RoutinesHostStatus.SAMSUNG_SIGNED, Config.routinesHostStatus(Config.SAMSUNG_SIGNER));
+    }
+
     @Test public void acceptsOriginalSyncApps() {
         for (String app : new String[]{Config.CLOCK, Config.CAMERA, Config.NOTES_APP,
                 Config.RECORDER_APP, Config.XIAOMI_HEALTH}) {
@@ -25,5 +34,13 @@ public class SyncAppTrustTest {
         assertFalse(Config.trustedForSync(Config.CAMERA, Config.CAMERA, ""));
         assertFalse(Config.trustedForSync(Config.WATCH, null, Config.SAMSUNG_SIGNER));
         assertFalse(Config.trustedForSync(Config.UNIFIED, Config.UNIFIED, Config.SAMSUNG_SIGNER));
+    }
+
+    @Test public void acceptsHyperModesEventsOnlyFromTheOfficialSignedPackage() {
+        String app = "io.github.ericfl1998.hypermodes";
+        String release = "f6c1718c6a9ecc4a28b7cdad2b54969848d93271fc03a78d5c5721d29cad8791";
+        assertTrue(Config.trustedForSync(app, app, release));
+        assertFalse(Config.trustedForSync(app, app, Config.SAMSUNG_SIGNER));
+        assertFalse(Config.trustedForSync(app, "com.banana.hypermodes", release));
     }
 }
