@@ -1,0 +1,1263 @@
+package io.github.watchsync
+
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import io.github.libxposed.service.XposedService
+import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.window.WindowDialog
+
+class MainActivity : ComponentActivity() {
+    private val local by lazy { getSharedPreferences("bridge_state", MODE_PRIVATE) }
+    private var message by mutableStateOf<String?>(null)
+    private var revision by mutableStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
+        window.isNavigationBarContrastEnforced = false
+        FrameworkConnection.connect()
+        setContent {
+            val theme = remember { ThemeController(ColorSchemeMode.System) }
+            MiuixTheme(controller = theme) {
+                Screen()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        BridgeAccess.grant(this)
+        PairingSetup.refresh(this)
+        revision++
+    }
+
+    @Composable
+    private fun Screen() {
+        val statusScroll = MiuixScrollBehavior()
+        val syncScroll = MiuixScrollBehavior()
+        val healthScroll = MiuixScrollBehavior()
+        val statusList = rememberLazyListState()
+        val syncList = rememberLazyListState()
+        val healthList = rememberLazyListState()
+        var savedPage by rememberSaveable { mutableIntStateOf(0) }
+        val pagerState = rememberPagerState(initialPage = savedPage.coerceIn(0, 2)) { 3 }
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.currentPage }.collect { savedPage = it }
+        }
+        var expanded by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+        fun toggleCategory(id: Int) {
+            expanded = ArrayList(if (id in expanded) expanded - id else expanded + id)
+        }
+        val page = pagerState.currentPage
+        val scroll = when (page) {
+            0 -> statusScroll
+            1 -> syncScroll
+            else -> healthScroll
+        }
+        val title = when (page) {
+            0 -> R.string.app_name
+            1 -> R.string.tab_sync
+            else -> R.string.health
+        }
+        val binding = FrameworkConnection.binding
+        val preferences = binding?.preferences
+        val clock = remember(revision) { Config.info(this, Config.CLOCK) }
+        val notes = remember(revision) { Config.info(this, Config.NOTES_APP) }
+        val xiaomiCalendar = remember(revision) { Config.info(this, Config.CALENDAR_APP) }
+        val xiaomiWeather = remember(revision) { Config.info(this, Config.WEATHER_APP) }
+        val xiaomiRecorder = remember(revision) { Config.info(this, Config.RECORDER_APP) }
+        val camera = remember(revision) { Config.info(this, Config.CAMERA) }
+        val plugin = remember(revision) { Config.info(this, Config.WATCH) }
+        val unified = remember(revision) { Config.info(this, Config.UNIFIED) }
+        val health = remember(revision) { Config.info(this, Config.SHM) }
+        val xiaomiHealth = remember(revision) { Config.info(this, Config.XIAOMI_HEALTH) }
+        val samsungHealth = remember(revision) { Config.info(this, Config.SAMSUNG_HEALTH) }
+        val stockClock = remember(revision) { Config.info(this, Config.SAMSUNG_CLOCK) }
+        val hasPolicy = remember(revision) { PhoneDnd.read(this).getBoolean("access") }
+        val hasXiaomiSms = remember(revision) {
+            android.provider.Telephony.Sms.getDefaultSmsPackage(this) == "com.android.mms"
+        }
+        val canUseSms = hasXiaomiSms && remember(revision) { MessagesBridge.pluginHasSmsPermissions(this) }
+        val calendarRead = remember(revision) { pluginHasPermission(android.Manifest.permission.READ_CALENDAR) }
+        val calendarWrite = remember(revision) { pluginHasPermission(android.Manifest.permission.WRITE_CALENDAR) }
+        val eventsEnabled = preferences?.let { Config.enabled(it, Config.EVENTS, true) } == true
+        val shiftAppReady = Config.shiftsSupported(xiaomiCalendar)
+        val shiftsScoped = binding?.scope?.contains(Config.CALENDAR_APP) == true
+        val shiftPermissions = remember(revision) {
+            packageHasPermission(Config.CALENDAR_APP, android.Manifest.permission.READ_CALENDAR) &&
+                packageHasPermission(Config.CALENDAR_APP, android.Manifest.permission.WRITE_CALENDAR)
+        }
+        val shiftsEnabled = preferences?.let { Config.enabled(it, Config.SHIFTS, false) } == true
+        val supported = Config.pluginSupported(plugin)
+        val clockSupported = Config.clockSupported(clock)
+        val watchScoped = binding?.scope?.contains(Config.WATCH) == true
+        val clockScoped = binding?.scope?.contains(Config.CLOCK) == true
+        val cameraScoped = binding?.scope?.contains(Config.CAMERA) == true
+        val cameraSupported = Config.cameraSupported(camera)
+        val cameraNearby = remember(revision) { packageHasPermission(Config.CAMERA, android.Manifest.permission.BLUETOOTH_CONNECT) }
+        val pluginNearby = remember(revision) { pluginHasPermission(android.Manifest.permission.BLUETOOTH_CONNECT) }
+        val clockAvailable = watchScoped && clockScoped && clockSupported && supported && stockClock == null
+        val notificationsAvailable = watchScoped && supported
+        val hasHealthScope = binding?.scope?.contains(Config.SHM) == true
+        val hasXiaomiHealthScope = binding?.scope?.contains(Config.XIAOMI_HEALTH) == true
+        val xiaomiHealthReady = hasXiaomiHealthScope && Config.xiaomiHealthSupported(xiaomiHealth)
+        val samsungHealthScoped = binding?.scope?.contains(Config.SAMSUNG_HEALTH) == true
+        val samsungHealthSupported = Config.samsungHealthSupported(samsungHealth)
+        val samsungHealthDataSupported = Config.samsungHealthDataSupported(samsungHealth)
+        val readSettings = revision
+        val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
+        var runtime by remember { mutableStateOf(RuntimeStatus()) }
+
+        LaunchedEffect(binding, readSettings) {
+            if (preferences != null) {
+                updateWatchDndPermission(preferences)
+                updateWeatherPermission(preferences)
+                configureHealthData(preferences.getBoolean(Config.XIAOMI_HEALTH_DATA, false)
+                    && xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
+                configureScaleExport(preferences, xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
+            }
+            while (true) {
+                runtime = RuntimeStatus(
+                    local.getString("status_clock", null)?.let(::localizeStatus),
+                    local.getString("status_watch", null)?.let(::localizeStatus),
+                    local.getString("status_modes", null)?.let(::localizeStatus),
+                    local.getString("status_sleep", null)?.let(::localizeStatus),
+                    local.getString("status_connection", null),
+                    local.getLong("status_time_connection", 0),
+                    local.getString("status_camera", null),
+                    local.getLong("status_time_camera", 0),
+                    local.getString("status_camera_gate", null),
+                    local.getString("status_camera_preview", null),
+                    local.getString("status_weather", null)?.takeIf {
+                        System.currentTimeMillis() - local.getLong("status_time_weather", 0) in 0..100_000
+                    },
+                    runCatching { SyncProvider.call(this@MainActivity, "todo_ready", null, null)
+                        ?.getBoolean("ready") == true }.getOrDefault(false),
+                )
+                delay(1500)
+            }
+        }
+
+        val connection = watchConnection(binding != null, supported, watchScoped, runtime)
+        val background = watchGlassBackground()
+        val band = remember(background) { GlassTopAppBarDefaults.bandBrush(background) }
+        val backdrop = if (LocalView.current.isHardwareAccelerated && isRuntimeShaderSupported()) {
+            rememberLayerBackdrop(backgroundColor = background)
+        } else null
+        Scaffold(
+            containerColor = background,
+            topBar = {
+                GlassTopAppBar(
+                    title = getString(title),
+                    scrollBehavior = scroll,
+                    progressiveBlur = backdrop != null,
+                    backdrop = backdrop,
+                    bandBrush = band,
+                )
+            },
+            bottomBar = {
+                WatchGlassNavigation(backdrop, selected = page, onSelected = { target ->
+                    scope.launch { pagerState.animateScrollToPage(target) }
+                })
+            },
+        ) { insets ->
+            val direction = LocalLayoutDirection.current
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .watchGlassBackdrop(background)
+                    .padding(
+                        start = insets.calculateStartPadding(direction),
+                        end = insets.calculateEndPadding(direction),
+                    ),
+            ) { page ->
+            val pageScroll = when (page) {
+                0 -> statusScroll
+                1 -> syncScroll
+                else -> healthScroll
+            }
+            val pageList = when (page) {
+                0 -> statusList
+                1 -> syncList
+                else -> healthList
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().nestedScroll(pageScroll.nestedScrollConnection),
+                state = pageList,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(
+                    start = 18.dp,
+                    top = insets.calculateTopPadding() + 4.dp,
+                    end = 18.dp,
+                    bottom = insets.calculateBottomPadding() + 20.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (page == 0) {
+                    item("connection") {
+                        ConnectionCard(connection, message) { checkSetup() }
+                    }
+                    item("pairing_health") {
+                        PairingHealth(binding, revision)
+                    }
+                    item("requirements") {
+                        SettingsGroup(getString(R.string.section_module)) {
+                            ArrowPreference(
+                                title = if (binding == null) getString(R.string.lsposed_setup) else getString(R.string.lsposed_version, binding.api),
+                                summary = if (binding == null) getString(R.string.enable_module)
+                                else getString(R.string.module_connected),
+                                onClick = { openManager() },
+                            )
+                            ArrowPreference(
+                                title = getString(R.string.watch_plugin),
+                                summary = when {
+                                    supported && watchScoped -> getString(R.string.version_scope, plugin?.versionName.orEmpty())
+                                    supported -> getString(R.string.enable_watch_scope)
+                                    plugin != null -> getString(R.string.unsupported_build, plugin.versionName.orEmpty())
+                                    unified != null -> getString(R.string.unified_detected)
+                                    else -> getString(R.string.pair_to_install)
+                                },
+                                onClick = { openApp(Config.WATCH, "com.samsung.android.app.watchmanager") },
+                            )
+                            ArrowPreference(
+                                title = getString(R.string.xiaomi_clock),
+                                summary = packageDetail(clock, clockSupported, clockScoped),
+                                onClick = { openApp(Config.CLOCK) },
+                            )
+                            if (stockClock != null) {
+                                BasicComponent(title = getString(R.string.samsung_clock_detected),
+                                    summary = getString(R.string.samsung_clock_summary))
+                            }
+                        }
+                    }
+                    if (runtime.clock != null || runtime.watch != null || runtime.modes != null || runtime.sleep != null) {
+                        item("recent") {
+                            SettingsGroup(getString(R.string.section_recent)) {
+                                runtime.clock?.let { BasicComponent(title = getString(R.string.xiaomi_clock), summary = it) }
+                                runtime.watch?.let { BasicComponent(title = getString(R.string.alarm_bridge), summary = it) }
+                                runtime.modes?.let { BasicComponent(title = getString(R.string.dnd), summary = it) }
+                                runtime.sleep?.let { BasicComponent(title = getString(R.string.sleep_schedule), summary = it) }
+                            }
+                        }
+                    }
+                } else if (page == 1) {
+                    item("clock") {
+                        ExpandableGroup(R.string.clock, getString(R.string.clock_summary), expanded, ::toggleCategory,
+                            Config.SyncCategory.CLOCK, preferences) {
+                            Feature(preferences, Config.ALARMS, getString(R.string.alarm_list),
+                                getString(R.string.alarm_list_summary),
+                                available = clockAvailable)
+                            Feature(preferences, Config.RING, getString(R.string.alarm_alerts),
+                                getString(R.string.alarm_alerts_summary),
+                                available = clockAvailable && alarmsEnabled)
+                            Feature(preferences, Config.TIMERS, getString(R.string.timer_alerts),
+                                getString(R.string.timer_alerts_summary),
+                                available = clockAvailable)
+                            Feature(preferences, Config.CLOCK_MIRROR, getString(R.string.clock_mirror),
+                                getString(R.string.clock_mirror_summary),
+                                available = notificationsAvailable, stockDefault = true)
+                            Feature(preferences, Config.BEDTIME, getString(R.string.bedtime_alarm),
+                                getString(R.string.bedtime_alarm_summary),
+                                available = clockAvailable)
+                            Feature(preferences, Config.WORLD, getString(R.string.world_clocks),
+                                getString(R.string.world_clocks_summary),
+                                available = clockAvailable && WorldClockBridge.isReady())
+                        }
+                    }
+                    item("messages") {
+                        ExpandableGroup(R.string.messages, getString(R.string.messages_summary), expanded, ::toggleCategory,
+                            Config.SyncCategory.MESSAGES, preferences) {
+                            Feature(preferences, Config.SMS, getString(R.string.native_sms),
+                                if (canUseSms) getString(R.string.native_sms_summary)
+                                else getString(R.string.native_sms_setup),
+                                available = notificationsAvailable && hasXiaomiSms)
+                            Feature(preferences, Config.MSG, getString(R.string.mirrored_messages),
+                                getString(R.string.mirrored_messages_summary),
+                                available = notificationsAvailable, stockDefault = true)
+                        }
+                    }
+                    item("calendar") {
+                        ExpandableGroup(R.string.calendar, getString(R.string.calendar_summary), expanded, ::toggleCategory,
+                            Config.SyncCategory.CALENDAR, preferences) {
+                            Feature(preferences, Config.EVENTS, getString(R.string.events),
+                                if (calendarRead) getString(R.string.events_summary)
+                                else getString(R.string.events_setup),
+                                available = notificationsAvailable, stockDefault = true)
+                            Feature(preferences, Config.EVENT_WRITES, getString(R.string.watch_edits),
+                                getString(R.string.watch_edits_summary),
+                                available = notificationsAvailable && calendarWrite && eventsEnabled, stockDefault = true)
+                            val shiftsAvailable = notificationsAvailable && calendarRead && eventsEnabled
+                                && shiftAppReady && shiftsScoped && shiftPermissions
+                            Feature(preferences, Config.SHIFTS, getString(R.string.xiaomi_shifts),
+                                getString(when {
+                                    !shiftAppReady -> R.string.xiaomi_shifts_build
+                                    !shiftsScoped -> R.string.xiaomi_shifts_scope
+                                    !shiftPermissions -> R.string.xiaomi_shifts_permissions
+                                    !eventsEnabled -> R.string.xiaomi_shifts_events
+                                    else -> R.string.xiaomi_shifts_summary
+                                }),
+                                available = shiftsAvailable)
+                            Feature(preferences, Config.SHIFT_ALERTS, getString(R.string.xiaomi_shift_alerts),
+                                getString(R.string.xiaomi_shift_alerts_summary),
+                                available = shiftsAvailable && shiftsEnabled)
+                            if (shiftAppReady && (shiftsEnabled || !shiftPermissions)) {
+                                ArrowPreference(
+                                    title = getString(if (shiftPermissions) R.string.xiaomi_shifts_open
+                                        else R.string.xiaomi_shifts_permissions_action),
+                                    onClick = {
+                                        if (shiftPermissions) openApp(Config.CALENDAR_APP)
+                                        else openPackageSettings(Config.CALENDAR_APP)
+                                    },
+                                )
+                            }
+                            Feature(preferences, Config.CALENDAR, getString(R.string.mirrored_events),
+                                getString(R.string.mirrored_events_summary),
+                                available = notificationsAvailable, stockDefault = true)
+                            if (supported && !calendarRead) {
+                                ArrowPreference(title = getString(R.string.calendar_permissions), onClick = { openPluginSettings() })
+                            }
+                        }
+                    }
+                    item("modes") {
+                        ExpandableGroup(R.string.modes, getString(R.string.modes_summary), expanded, ::toggleCategory,
+                            Config.SyncCategory.MODES, preferences) {
+                            Feature(preferences, Config.SLEEP_SCHEDULE, getString(R.string.sleep_schedule),
+                                getString(R.string.sleep_schedule_summary),
+                                available = watchScoped && clockScoped && supported && clockSupported)
+                            Feature(preferences, Config.DND, getString(R.string.dnd_sync),
+                                getString(R.string.dnd_summary),
+                                available = notificationsAvailable && hasPolicy)
+                            ArrowPreference(
+                                title = getString(R.string.dnd_access),
+                                summary = if (hasPolicy) getString(R.string.permission_granted) else getString(R.string.permission_grant),
+                                onClick = { openIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },
+                            )
+                        }
+                    }
+                    item("alerts") {
+                        ExpandableGroup(R.string.notifications, getString(R.string.notifications_summary), expanded, ::toggleCategory,
+                            Config.SyncCategory.NOTIFICATIONS, preferences) {
+                            BasicComponent(title = getString(R.string.watch_alerts),
+                                summary = getString(R.string.watch_alerts_summary))
+                            Feature(preferences, Config.NOTES, getString(R.string.notes),
+                                getString(R.string.notes_summary),
+                                available = notificationsAvailable, stockDefault = true)
+                            val notesSupported = Config.notesSupported(notes)
+                            val notesScoped = binding?.scope?.contains(Config.NOTES_APP) == true
+                            val todosAvailable = notificationsAvailable && notesSupported && notesScoped
+                            val todosEnabled = preferences?.let { Config.enabled(it, Config.TODOS, false) } == true
+                            Feature(preferences, Config.TODOS, getString(R.string.todos),
+                                getString(when {
+                                    !notesSupported -> R.string.todos_unsupported
+                                    !notesScoped -> R.string.todos_scope
+                                    else -> R.string.todos_summary
+                                }),
+                                available = todosAvailable)
+                            Feature(preferences, Config.TODO_WRITES, getString(R.string.todos_writes),
+                                getString(R.string.todos_writes_summary),
+                                available = todosAvailable && todosEnabled)
+                            if (todosEnabled) {
+                                ArrowPreference(
+                                    title = getString(R.string.todos_open_notes),
+                                    summary = getString(if (runtime.todosReady) R.string.todos_ready else R.string.todos_waiting),
+                                    onClick = { openApp(Config.NOTES_APP) },
+                                )
+                            }
+                        }
+                    }
+                    item("camera") {
+                        ExpandableGroup(R.string.camera_controller, getString(R.string.camera_controller_summary),
+                            expanded, ::toggleCategory, Config.SyncCategory.CAMERA, preferences) {
+                            val previewEnabled = preferences?.let { Config.enabled(it, Config.CAMERA_PREVIEW, false) } == true
+                            Feature(preferences, Config.CAMERA_PREVIEW, getString(R.string.camera_preview),
+                                when {
+                                    !cameraSupported -> getString(R.string.camera_shutter_camera_build)
+                                    !cameraScoped -> getString(R.string.camera_shutter_scope)
+                                    !cameraNearby || !pluginNearby -> getString(R.string.camera_preview_nearby)
+                                    else -> getString(R.string.camera_preview_summary)
+                                }, available = notificationsAvailable && cameraScoped && cameraSupported
+                                    && cameraNearby && pluginNearby)
+                            if (notificationsAvailable && cameraSupported && !cameraNearby) {
+                                ArrowPreference(title = getString(R.string.camera_nearby_settings),
+                                    onClick = { openPackageSettings(Config.CAMERA) })
+                            }
+                            if (notificationsAvailable && !pluginNearby) {
+                                ArrowPreference(title = getString(R.string.camera_plugin_nearby_settings),
+                                    onClick = { openPluginSettings() })
+                            }
+                            if (previewEnabled) {
+                                BasicComponent(title = getString(R.string.camera_preview_status),
+                                    summary = getString(when (runtime.cameraPreview) {
+                                        "waiting" -> R.string.camera_preview_waiting_phone
+                                        "streaming" -> R.string.camera_preview_streaming
+                                        "failed" -> R.string.camera_preview_failed
+                                        "pairing" -> R.string.camera_preview_pairing
+                                        else -> R.string.camera_preview_waiting_watch
+                                    }))
+                            }
+                            Feature(preferences, Config.CAMERA_OPEN, getString(R.string.camera_open),
+                                if (cameraSupported) getString(R.string.camera_open_summary)
+                                else getString(R.string.camera_shutter_camera_build),
+                                available = notificationsAvailable && cameraSupported)
+                            Feature(preferences, Config.CAMERA_SHUTTER, getString(R.string.camera_shutter),
+                                when {
+                                    !cameraSupported -> getString(R.string.camera_shutter_camera_build)
+                                    !cameraScoped -> getString(R.string.camera_shutter_scope)
+                                    else -> getString(R.string.camera_shutter_summary)
+                                }, available = notificationsAvailable && cameraScoped && cameraSupported)
+                            Feature(preferences, Config.CAMERA_PROBE, getString(R.string.camera_probe),
+                                getString(R.string.camera_probe_summary), available = notificationsAvailable)
+                            val probeEnabled = preferences?.let { Config.enabled(it, Config.CAMERA_PROBE, false) } == true
+                            if (notificationsAvailable && probeEnabled) {
+                                BasicComponent(
+                                    title = getString(R.string.camera_probe_status),
+                                    summary = cameraStatus(runtime),
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                                if (runtime.cameraGate == "unsupported_phone") {
+                                    BasicComponent(title = getString(R.string.camera_probe_phone_gate))
+                                } else if (previewEnabled && runtime.cameraGate == "bt_enabled") {
+                                    BasicComponent(title = getString(R.string.camera_preview_advertised))
+                                }
+                            }
+                        }
+                    }
+                    item("system_apps") {
+                        ExpandableGroup(R.string.system_apps, getString(R.string.system_apps_summary), expanded, ::toggleCategory,
+                            Config.SyncCategory.SYSTEM_APPS, preferences) {
+                            val weatherSupported = Config.weatherSupported(xiaomiWeather)
+                            val weatherEnabled = preferences?.let { Config.enabled(it, Config.WEATHER, false) } == true
+                            Feature(preferences, Config.WEATHER, getString(R.string.xiaomi_weather),
+                                getString(when {
+                                    !weatherSupported -> R.string.xiaomi_weather_build
+                                    !supported || !watchScoped -> R.string.xiaomi_weather_scope
+                                    else -> R.string.xiaomi_weather_summary
+                                }),
+                                available = weatherSupported && supported && watchScoped)
+                            if (weatherEnabled) {
+                                BasicComponent(title = getString(when (runtime.weather) {
+                                    "waiting_forecast" -> R.string.weather_waiting_forecast
+                                    "weather_preview_ready" -> R.string.weather_preview_ready
+                                    "weather_legacy_pending" -> R.string.weather_legacy_pending
+                                    "weather_error" -> R.string.weather_transport_error
+                                    else -> R.string.weather_waiting_bridge
+                                }))
+                            }
+                            val recorderSupported = Config.recorderSupported(xiaomiRecorder)
+                            val recorderScoped = binding?.scope?.contains(Config.RECORDER_APP) == true
+                            Feature(preferences, Config.RECORDINGS, getString(R.string.xiaomi_recordings),
+                                getString(when {
+                                    !recorderSupported -> R.string.xiaomi_recordings_build
+                                    !recorderScoped -> R.string.xiaomi_recordings_scope
+                                    else -> R.string.xiaomi_recordings_summary
+                                }),
+                                available = notificationsAvailable && recorderSupported && recorderScoped)
+                            if (recorderSupported && recorderScoped &&
+                                preferences?.let { Config.enabled(it, Config.RECORDINGS, false) } == true) {
+                                ArrowPreference(title = getString(R.string.xiaomi_recordings_open),
+                                    onClick = { openApp(Config.RECORDER_APP) })
+                            }
+                        }
+                    }
+                    item("stock_sync") {
+                        ExpandableGroup(R.string.stock_sync, getString(R.string.stock_sync_summary), expanded, ::toggleCategory) {
+                            BasicComponent(
+                                title = getString(R.string.stock_phone),
+                                summary = getString(R.string.stock_phone_summary),
+                            )
+                            BasicComponent(
+                                title = getString(R.string.stock_media),
+                                summary = getString(R.string.stock_media_summary),
+                            )
+                            ArrowPreference(
+                                title = getString(R.string.open_wearable),
+                                onClick = { openApp("com.samsung.android.app.watchmanager", Config.WATCH) },
+                            )
+                        }
+                    }
+                } else {
+                    item("xiaomi_health") {
+                        SettingsGroup(getString(R.string.health_data_section)) {
+                            ArrowPreference(
+                                title = getString(R.string.xiaomi_health_app),
+                                summary = when {
+                                    xiaomiHealth == null -> getString(R.string.package_missing)
+                                    !Config.xiaomiHealthSupported(xiaomiHealth) ->
+                                        getString(R.string.unsupported_build, xiaomiHealth.versionName.orEmpty())
+                                    !hasXiaomiHealthScope -> getString(R.string.xiaomi_health_scope)
+                                    else -> getString(R.string.version_scope, xiaomiHealth.versionName.orEmpty())
+                                },
+                                onClick = { openApp(Config.XIAOMI_HEALTH) },
+                            )
+                            Feature(preferences, Config.XIAOMI_HEALTH_INDICATOR,
+                                getString(R.string.xiaomi_health_indicator),
+                                getString(R.string.xiaomi_health_indicator_summary), available = xiaomiHealthReady)
+                            BasicComponent(title = connection.title, summary = connection.detail)
+                            HealthDataSettings(preferences, xiaomiHealthReady, samsungHealthDataSupported && samsungHealthScoped)
+                            ScaleExportSettings(preferences, xiaomiHealthReady, samsungHealthDataSupported && samsungHealthScoped)
+                        }
+                    }
+                    item("samsung_health_tweaks") {
+                        SettingsGroup(getString(R.string.samsung_health_tweaks)) {
+                            ArrowPreference(
+                                title = getString(R.string.samsung_health_app),
+                                summary = samsungHealth?.versionName ?: getString(R.string.package_missing),
+                                onClick = { openApp(Config.SAMSUNG_HEALTH) },
+                            )
+                            Feature(preferences, Config.HEALTH, getString(R.string.shm),
+                                when {
+                                    health == null -> getString(R.string.shm_setup)
+                                    !Config.signed(health, Config.SAMSUNG_SIGNER) -> getString(R.string.shm_build)
+                                    else -> getString(R.string.shm_summary)
+                                }, available = Config.signed(health, Config.SAMSUNG_SIGNER) && hasHealthScope)
+                            val regionReady = samsungHealthSupported && samsungHealthScoped
+                            Feature(preferences, Config.SHEALTH_REGION, getString(R.string.shealth_region),
+                                when {
+                                    !samsungHealthSupported -> getString(R.string.shealth_region_build)
+                                    !samsungHealthScoped -> getString(R.string.shealth_region_scope)
+                                    else -> getString(R.string.shealth_region_summary)
+                                }, available = regionReady)
+                            val countries = SamsungHealthRegion.Country.entries
+                            val selected = SamsungHealthRegion.Country.from(
+                                preferences?.getString(Config.SHEALTH_COUNTRY, null),
+                            )
+                            val locale = resources.configuration.locales[0]
+                            val regions = countries.map { country ->
+                                java.util.Locale.Builder().setRegion(country.name).build().getDisplayCountry(locale)
+                            }
+                            OverlayDropdownPreference(
+                                items = regions,
+                                selectedIndex = selected.ordinal,
+                                title = getString(R.string.shealth_region_country),
+                                enabled = regionReady && preferences?.getBoolean(Config.SHEALTH_REGION, false) == true,
+                                onSelectedIndexChange = { index ->
+                                    val saved = runCatching {
+                                        preferences?.edit()?.putString(Config.SHEALTH_COUNTRY, countries[index].name)
+                                            ?.commit() == true
+                                    }.getOrDefault(false)
+                                    message = if (saved) getString(R.string.shealth_region_saved)
+                                    else getString(R.string.feature_save_failed, getString(R.string.shealth_region_country))
+                                    if (saved) revision++
+                                },
+                            )
+                        }
+                    }
+                    item("extend_unlock") {
+                        ExtendUnlockGroup()
+                    }
+                }
+            }
+            }
+        }
+    }
+
+    @Composable
+    private fun HealthDataSettings(preferences: SharedPreferences?, targetReady: Boolean, sourceReady: Boolean) {
+        val enabled = preferences?.getBoolean(Config.XIAOMI_HEALTH_DATA, false) == true
+        val label = getString(R.string.health_data_bridge)
+        Feature(preferences, Config.XIAOMI_HEALTH_DATA, label,
+            getString(when {
+                !targetReady -> R.string.health_target_unavailable
+                !sourceReady -> R.string.health_source_unavailable
+                else -> R.string.health_data_summary
+            }), available = targetReady && sourceReady)
+        if (!enabled || !targetReady || !sourceReady) return
+
+        val currentRevision = revision
+        val selected = remember(currentRevision) { healthMetricMask() }
+        for ((metric, title) in listOf(
+            HealthSamples.Metric.STEPS to R.string.health_steps,
+            HealthSamples.Metric.HEART_RATE to R.string.health_heart,
+            HealthSamples.Metric.SLEEP to R.string.health_sleep,
+            HealthSamples.Metric.OXYGEN to R.string.health_oxygen,
+            HealthSamples.Metric.CALORIES to R.string.health_calories,
+            HealthSamples.Metric.EXERCISE to R.string.health_exercise,
+        )) {
+            SwitchPreference(title = getString(title), checked = selected and metric.bit() != 0,
+                onCheckedChange = { value ->
+                    val previous = healthMetricMask()
+                    val mask = if (value) previous or metric.bit() else previous and metric.bit().inv()
+                    val accepted = setHealthMask("health_configure", mask)
+                    if (accepted && local.edit().putInt("health_metrics", mask).commit()) {
+                        revision++
+                    } else {
+                        if (accepted && mask and previous == previous) setHealthMask("health_configure", previous)
+                        message = getString(R.string.feature_save_failed, getString(title))
+                    }
+                })
+        }
+        var state by remember { mutableStateOf<Bundle?>(null) }
+        LaunchedEffect(true) {
+            while (true) {
+                state = runCatching { SyncProvider.call(this@MainActivity, "health_status", null, null) }.getOrNull()
+                delay(1200)
+            }
+        }
+        val status = state
+        val written = status?.getInt("written") ?: 0
+        BasicComponent(title = when (status?.getString("status")) {
+            "requested" -> getString(R.string.health_source_waiting)
+            "reading" -> getString(R.string.health_reading)
+            "pending" -> getString(R.string.health_open_target)
+            "written" -> resources.getQuantityString(R.plurals.health_written, written, written)
+            "written_partial" -> resources.getQuantityString(R.plurals.health_written_partial, written, written)
+            "no_records" -> getString(R.string.health_no_records)
+            "source_error" -> getString(R.string.health_read_error)
+            "destination_error" -> getString(R.string.health_write_error)
+            "account_unavailable" -> getString(R.string.health_account_unavailable)
+            "account_changed" -> getString(R.string.health_account_changed)
+            else -> getString(R.string.health_waiting)
+        })
+    }
+
+    @Composable
+    private fun ScaleExportSettings(preferences: SharedPreferences?, xiaomiReady: Boolean, samsungReady: Boolean) {
+        val available = xiaomiReady && samsungReady
+        Feature(preferences, Config.SCALE_EXPORT, getString(R.string.scale_export), getString(when {
+            !xiaomiReady -> R.string.health_target_unavailable
+            !samsungReady -> R.string.health_source_unavailable
+            else -> R.string.scale_export_summary
+        }), available = available)
+        if (!available || preferences?.getBoolean(Config.SCALE_EXPORT, false) != true) return
+
+        Feature(preferences, Config.SCALE_COMPOSITION, getString(R.string.scale_composition),
+            getString(R.string.scale_composition_summary), available = true, stockDefault = true)
+        var result by remember { mutableStateOf<Bundle?>(null) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                result = runCatching { SyncProvider.call(this@MainActivity, "scale_status", null, null) }.getOrNull()
+                delay(1500)
+            }
+        }
+        val state = result
+        val inserted = state?.getInt("added") ?: 0
+        val conflicts = state?.getInt("conflicts") ?: 0
+        BasicComponent(title = when (state?.getString("status")) {
+            "pending" -> getString(R.string.scale_pending)
+            "destination_error" -> getString(R.string.scale_destination_error)
+            "account_unavailable" -> getString(R.string.health_account_unavailable)
+            "account_changed" -> getString(R.string.health_account_changed)
+            "written" -> if (conflicts > 0) getString(R.string.scale_conflicts)
+                else if (inserted > 0) resources.getQuantityString(R.plurals.scale_written, inserted, inserted)
+                else getString(R.string.scale_up_to_date)
+            else -> getString(R.string.scale_waiting)
+        })
+    }
+
+    private fun configureScaleExport(preferences: SharedPreferences, available: Boolean) {
+        val mask = if (available) scaleMask(preferences) else 0
+        setHealthMask("scale_configure", mask)
+    }
+
+    private fun scaleMask(
+        preferences: SharedPreferences,
+        enabled: Boolean = preferences.getBoolean(Config.SCALE_EXPORT, false),
+        composition: Boolean = preferences.getBoolean(Config.SCALE_COMPOSITION, true),
+    ): Int = when {
+        !enabled -> 0
+        composition -> ScaleExchange.WEIGHT or ScaleExchange.COMPOSITION
+        else -> ScaleExchange.WEIGHT
+    }
+
+    private fun healthMetricMask(): Int = local.getInt("health_metrics", HealthExchange.ALL)
+
+    private fun configureHealthData(enabled: Boolean) {
+        setHealthMask("health_configure", if (enabled) healthMetricMask() else 0)
+    }
+
+    private fun setHealthMask(method: String, mask: Int, authorize: Boolean = false, revoke: Boolean = false): Boolean {
+        val options = Bundle().apply {
+            putInt("mask", mask)
+            putBoolean("authorize", authorize)
+            putBoolean("revoke", revoke)
+        }
+        val response = runCatching { SyncProvider.call(this, method, null, options) }.getOrNull()
+        return response?.getBoolean("accepted") == true && response.getInt("mask") == mask
+    }
+
+    private fun saveHealthSwitch(preferences: SharedPreferences, key: String, value: Boolean): Boolean {
+        val previous = preferences.getBoolean(key, key == Config.SCALE_COMPOSITION)
+        val forward = key == Config.XIAOMI_HEALTH_DATA
+        val method = if (forward) "health_configure" else "scale_configure"
+        val oldMask = if (forward) if (previous) healthMetricMask() else 0 else scaleMask(preferences)
+        val newMask = when (key) {
+            Config.XIAOMI_HEALTH_DATA -> if (value) healthMetricMask() else 0
+            Config.SCALE_EXPORT -> scaleMask(preferences, enabled = value)
+            else -> scaleMask(preferences, composition = value)
+        }
+        val narrowing = oldMask and newMask != oldMask
+        val revoke = !value && key != Config.SCALE_COMPOSITION
+        if ((narrowing || revoke) && !setHealthMask(method, newMask, revoke = revoke)) return false
+        if (!preferences.edit().putBoolean(key, value).commit()) return false
+        val authorize = value && key != Config.SCALE_COMPOSITION
+        if (narrowing || revoke || setHealthMask(method, newMask, authorize)) return true
+        preferences.edit().putBoolean(key, previous).commit()
+        return false
+    }
+
+    @Composable
+    private fun ExtendUnlockGroup() {
+        val direct = remember(revision) { ExtendUnlockSettings.canOpenDirectly(this) }
+        val needsScreenLock = remember(revision) { direct && !ExtendUnlockSettings.screenLockSet(this) }
+        var showHelp by rememberSaveable { mutableStateOf(false) }
+        var lockSettingsFailed by rememberSaveable { mutableStateOf(false) }
+        val offerScreenLock = needsScreenLock && !lockSettingsFailed
+        SettingsGroup(getString(R.string.phone_security)) {
+            ArrowPreference(
+                title = getString(R.string.extend_unlock_open),
+                summary = getString(when {
+                    !direct -> R.string.extend_unlock_unavailable
+                    needsScreenLock -> R.string.extend_unlock_set_lock_summary
+                    else -> R.string.extend_unlock_summary
+                }),
+                onClick = {
+                    val opened = if (needsScreenLock) false else
+                        ExtendUnlockSettings.openDirectly(this) || ExtendUnlockSettings.openSecuritySettings(this)
+                    if (!opened) {
+                        lockSettingsFailed = false
+                        showHelp = true
+                    }
+                },
+            )
+        }
+        WindowDialog(
+            show = showHelp,
+            title = getString(R.string.extend_unlock),
+            summary = getString(when {
+                lockSettingsFailed -> R.string.screen_unavailable
+                offerScreenLock -> R.string.extend_unlock_set_lock
+                else -> R.string.extend_unlock_unavailable
+            }),
+            onDismissRequest = { showHelp = false },
+        ) {
+            TextButton(
+                text = getString(if (offerScreenLock) R.string.extend_unlock_open_lock else android.R.string.ok),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (!offerScreenLock || ExtendUnlockSettings.openScreenLockSettings(this)) {
+                        showHelp = false
+                    } else {
+                        lockSettingsFailed = true
+                    }
+                },
+            )
+        }
+    }
+
+    @Composable
+    private fun PairingHealth(binding: FrameworkConnection.Binding?, readSettings: Int) {
+        val powerKeeper = remember(readSettings) { Config.info(this, PairingPolicy.POWERKEEPER) }
+        val supported = Config.powerKeeperSupported(powerKeeper)
+        val scoped = binding?.scope?.contains(PairingPolicy.POWERKEEPER) == true
+        val options = remember(binding) {
+            runCatching { binding?.service?.getRemotePreferences(PairingPolicy.SETTINGS) }.getOrNull()
+        }
+        val hookEnabled = remember(options, readSettings) {
+            options?.getBoolean(PairingPolicy.NATIVE_POLICY, false) == true
+        }
+        val attempt = PairingSetup.attempt
+        val report = attempt?.takeUnless { it.has("problem") } ?: PairingSetup.report
+        val rows = report?.let { with(PairingSetup) { it.rows() } }.orEmpty()
+        val managed = PairingSetup.managed
+
+        SettingsGroup(getString(R.string.pairing_setup)) {
+            ArrowPreference(
+                title = getString(R.string.pairing_prepare),
+                summary = if (PairingSetup.running) getString(R.string.pairing_in_progress)
+                    else getString(R.string.pairing_prepare_summary),
+                enabled = !PairingSetup.running,
+                onClick = {
+                    PairingSetup.prepare(this, binding?.preferences) { packages ->
+                        if (packages.isNotEmpty() && options != null) {
+                            runCatching {
+                                val change = options.edit().putStringSet(PairingPolicy.MANAGED, packages)
+                                if (supported && scoped && !options.contains(PairingPolicy.NATIVE_POLICY)) {
+                                    change.putBoolean(PairingPolicy.NATIVE_POLICY, true)
+                                }
+                                change.commit()
+                            }
+                        }
+                        checkSetup(keepMessage = true)
+                    }
+                },
+            )
+            if (attempt?.has("problem") == true) {
+                BasicComponent(
+                    title = getString(R.string.pairing_problem),
+                    summary = pairingProblem(attempt.optString("problem")),
+                )
+            } else if (report != null && rows.isEmpty()) {
+                BasicComponent(title = getString(R.string.pairing_no_apps), summary = getString(R.string.pairing_no_apps_summary))
+            }
+            for (row in rows) {
+                val pkg = row.optString("package")
+                BasicComponent(title = pairingAppName(pkg), summary = pairingAppSummary(row, report))
+            }
+            SwitchPreference(
+                title = getString(R.string.pairing_boot),
+                summary = getString(R.string.pairing_boot_summary),
+                checked = PairingSetup.reapplyAtBoot,
+                enabled = PairingSetup.reapplyAtBoot || managed.isNotEmpty(),
+                onCheckedChange = { PairingSetup.setBoot(this, it) },
+            )
+            SwitchPreference(
+                title = getString(R.string.pairing_powerkeeper),
+                summary = when {
+                    !supported -> getString(R.string.pairing_powerkeeper_version)
+                    !scoped -> getString(R.string.pairing_powerkeeper_scope)
+                    else -> getString(R.string.pairing_powerkeeper_summary)
+                },
+                checked = hookEnabled,
+                enabled = options != null && (hookEnabled || supported && scoped && managed.isNotEmpty()),
+                onCheckedChange = { value ->
+                    runCatching {
+                        val change = options?.edit()?.putBoolean(PairingPolicy.NATIVE_POLICY, value)
+                        if (value) change?.putStringSet(PairingPolicy.MANAGED, managed)
+                        change?.commit()
+                    }
+                    revision++
+                },
+            )
+        }
+        val boot = PairingSetup.bootReport
+        if (boot != null) {
+            val checkedAt = boot.optLong("checkedAt")
+            val title = getString(R.string.pairing_boot_result)
+            val heading = if (checkedAt > 0L) "$title · " + android.text.format.DateUtils.formatDateTime(
+                this, checkedAt, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME,
+            ) else title
+            SettingsGroup(heading) {
+                val bootRows = with(PairingSetup) { boot.rows() }
+                if (boot.has("problem")) {
+                    BasicComponent(title = getString(R.string.pairing_boot_failed),
+                        summary = pairingProblem(boot.optString("problem")))
+                } else {
+                    for (row in bootRows) {
+                        BasicComponent(title = pairingAppName(row.optString("package")),
+                            summary = pairingAppSummary(row, boot, bootRun = true))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pairingProblem(problem: String): String = getString(when (problem) {
+        "root_required" -> R.string.pairing_root_required
+        "timeout" -> R.string.pairing_timeout
+        "schedule_failed" -> R.string.pairing_boot_schedule_failed
+        else -> R.string.pairing_system_unavailable
+    })
+
+    private fun pairingAppName(pkg: String): String = when (pkg) {
+        PairingPolicy.HOST -> getString(R.string.pairing_galaxy_wearable)
+        PairingPolicy.WEAR_CN -> getString(R.string.pairing_wear_cn)
+        PairingPolicy.WEAR_GLOBAL -> getString(R.string.pairing_wear_global)
+        PairingPolicy.SAMSUNG_HEALTH -> getString(R.string.samsung_health_app)
+        else -> pkg
+    }
+
+    private fun pairingAppSummary(row: JSONObject, report: JSONObject?, bootRun: Boolean = false): String {
+        when (row.optString("state")) {
+            "inactive_manager" -> return getString(R.string.pairing_manager_inactive)
+            "stopped" -> return getString(R.string.pairing_boot_stopped)
+            "missing" -> return getString(R.string.package_missing)
+            "failed" -> return getString(R.string.pairing_system_unavailable)
+            "prepared" -> Unit
+            else -> return getString(R.string.pairing_untrusted)
+        }
+        val denied = row.optJSONArray("denied")?.length() ?: 0
+        return buildList {
+            if (!bootRun) add(getString(R.string.pairing_permissions_result, row.optInt("granted"), denied))
+            add(getString(if (row.optBoolean("background")) R.string.pairing_background_allowed
+                else R.string.pairing_background_partial))
+            add(getString(if (row.optBoolean("battery")) R.string.pairing_battery_exempt
+                else R.string.pairing_battery_not_exempt))
+            if (report?.optBoolean("miui") == true) {
+                add(getString(if (row.optBoolean("nativeBattery")) R.string.pairing_no_restrictions
+                    else R.string.pairing_no_restrictions_unavailable))
+                if (!bootRun) add(getString(if (row.optBoolean("autostart")) R.string.pairing_autostart_requested
+                    else R.string.pairing_autostart_unavailable))
+            }
+            if (bootRun && row.has("listenersRequested")) {
+                val requested = row.optInt("listenersRequested")
+                val failed = row.optInt("listenersFailed")
+                if (requested > 0 || failed > 0) {
+                    add(getString(R.string.pairing_boot_listener_result, requested, failed))
+                }
+            }
+            if (row.optBoolean("stopped")) add(getString(R.string.pairing_open_once))
+        }.joinToString(" · ")
+    }
+
+    @Composable
+    private fun ExpandableGroup(
+        @StringRes titleId: Int,
+        summary: String,
+        expanded: List<Int>,
+        toggle: (Int) -> Unit,
+        category: Config.SyncCategory? = null,
+        preferences: SharedPreferences? = null,
+        content: @Composable () -> Unit,
+    ) {
+        val title = getString(titleId)
+        val open = titleId in expanded
+        val active = remember(category, preferences, revision) {
+            preferences?.let { category?.enabled(it) } ?: false
+        }
+        val rotation by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+        val state = getString(if (open) R.string.expanded else R.string.collapsed)
+        GlassSettingsCard(Modifier.widthIn(max = 600.dp).fillMaxWidth(), emphasized = open) {
+            BasicComponent(
+                title = title,
+                summary = summary,
+                onClick = { toggle(titleId) },
+                modifier = Modifier.semantics { stateDescription = state },
+                endActions = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_expand),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp).rotate(rotation),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        if (category != null) {
+                            val label = getString(R.string.category_master_switch, title)
+                            Box(
+                                modifier = Modifier.padding(start = 8.dp)
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .semantics { contentDescription = label }
+                                    .toggleable(value = active, enabled = preferences != null, role = Role.Switch) {
+                                        saveSwitch(preferences, category.key, title, it)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Switch(checked = active, onCheckedChange = null, enabled = preferences != null)
+                            }
+                        }
+                    }
+                },
+            )
+            AnimatedVisibility(visible = open) {
+                Column { content() }
+            }
+        }
+    }
+
+    private fun localizeStatus(value: String): String? {
+        val resource = when (value) {
+            "snapshot_ready" -> R.string.clock_snapshot_ready
+            "snapshot_failed" -> R.string.clock_snapshot_failed
+            "command_failed" -> R.string.clock_command_failed
+            "transport_failed" -> R.string.wear_transport_failed
+            "dnd_queued" -> R.string.dnd_queued
+            "sleep_queued" -> R.string.sleep_queued
+            else -> {
+                val count = value.removePrefix("alarm_queued:").toIntOrNull() ?: return null
+                return getString(R.string.alarm_records_queued, count)
+            }
+        }
+        return getString(resource)
+    }
+
+    private fun watchConnection(
+        frameworkReady: Boolean,
+        supported: Boolean,
+        scoped: Boolean,
+        runtime: RuntimeStatus,
+    ): WatchConnection {
+        val age = System.currentTimeMillis() - runtime.connectionTime
+        return when {
+            !frameworkReady -> WatchConnection(getString(R.string.setup_needed), getString(R.string.setup_needed_summary))
+            !supported -> WatchConnection(getString(R.string.watch_unavailable), getString(R.string.watch_unavailable_summary))
+            !scoped -> WatchConnection(getString(R.string.plugin_scope_needed), getString(R.string.plugin_scope_needed_summary))
+            runtime.connectionTime == 0L || age !in 0..100_000 ->
+                WatchConnection(getString(R.string.waiting_plugin), getString(R.string.waiting_plugin_summary))
+            runtime.connection == "connected" ->
+                WatchConnection(getString(R.string.watch_connected), getString(R.string.watch_connected_summary), connected = true)
+            runtime.connection == "disconnected" ->
+                WatchConnection(getString(R.string.watch_disconnected), getString(R.string.watch_disconnected_summary))
+            runtime.connection == "unverified" ->
+                WatchConnection(getString(R.string.watch_unverified), getString(R.string.watch_unverified_summary))
+            else -> WatchConnection(getString(R.string.watch_check_failed), getString(R.string.watch_check_failed_summary))
+        }
+    }
+
+    private fun cameraStatus(runtime: RuntimeStatus): String {
+        val stage = when (runtime.camera) {
+            "handshake" -> R.string.camera_stage_handshake
+            "open" -> R.string.camera_stage_open
+            "wifi" -> R.string.camera_stage_wifi
+            "bluetooth" -> R.string.camera_stage_bluetooth
+            "preview" -> R.string.camera_stage_preview
+            "shutter" -> R.string.camera_stage_shutter
+            else -> return getString(R.string.camera_probe_waiting)
+        }
+        if (runtime.cameraTime <= 0) return getString(R.string.camera_probe_waiting)
+        val time = android.text.format.DateUtils.getRelativeTimeSpanString(
+            runtime.cameraTime, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+        )
+        return getString(R.string.camera_probe_last, getString(stage), time)
+    }
+
+    @Composable
+    private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+            SmallTitle(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+                textColor = MiuixTheme.colorScheme.onBackground,
+            )
+            GlassSettingsCard(Modifier.fillMaxWidth()) { content() }
+        }
+    }
+
+    @Composable
+    private fun Feature(
+        preferences: SharedPreferences?,
+        key: String,
+        title: String,
+        summary: String,
+        available: Boolean,
+        stockDefault: Boolean = false,
+    ) {
+        val readSettings = revision
+        val selected = remember(preferences, key, readSettings) {
+            preferences?.getBoolean(key, stockDefault) ?: stockDefault
+        }
+        val categoryActive = remember(preferences, key, readSettings) {
+            val category = Config.categoryOf(key)
+            category == null || preferences?.let { category.enabled(it) } == true
+        }
+        SwitchPreference(
+            title = title,
+            summary = summary,
+            checked = categoryActive && selected,
+            enabled = preferences != null && categoryActive && (available || selected),
+            onCheckedChange = { saveSwitch(preferences, key, title, it) },
+        )
+    }
+
+    private fun saveSwitch(preferences: SharedPreferences?, key: String, title: String, value: Boolean) {
+        val saved = preferences != null && runCatching {
+            when (key) {
+                Config.XIAOMI_HEALTH_DATA, Config.SCALE_EXPORT, Config.SCALE_COMPOSITION ->
+                    saveHealthSwitch(preferences, key, value)
+                else -> preferences.edit().putBoolean(key, value).commit()
+            }
+        }.getOrDefault(false)
+        if (!saved) {
+            message = getString(R.string.feature_save_failed, title)
+            return
+        }
+        if (key == Config.DND || key == Config.SyncCategory.MODES.key) {
+            updateWatchDndPermission(preferences)
+        }
+        if (key == Config.WEATHER || key == Config.SyncCategory.SYSTEM_APPS.key) {
+            local.edit().remove("status_weather").remove("status_time_weather").apply()
+            updateWeatherPermission(preferences)
+        }
+        val cameraPaused = key == Config.SyncCategory.CAMERA.key && !value
+        if ((key == Config.CAMERA_PROBE && !value) || cameraPaused) {
+            local.edit().remove("status_camera").remove("status_time_camera")
+                .remove("status_camera_gate").remove("status_time_camera_gate").apply()
+        }
+        if (key == Config.CAMERA_PREVIEW || cameraPaused) {
+            local.edit().remove("status_camera_preview").apply()
+        }
+        message = getString(if (value) R.string.feature_enabled else R.string.feature_disabled, title)
+        checkSetup(keepMessage = true)
+    }
+
+    private fun updateWeatherPermission(preferences: SharedPreferences) {
+        val allowed = Config.enabled(preferences, Config.WEATHER, false)
+        if (local.getBoolean("allow_weather", false) != allowed) {
+            local.edit().putBoolean("allow_weather", allowed).apply()
+        }
+    }
+
+    private fun updateWatchDndPermission(preferences: SharedPreferences) {
+        val allowed = Config.enabled(preferences, Config.DND, false)
+        if (local.getBoolean("allow_watch_dnd", false) == allowed) return
+        local.edit().putBoolean("allow_watch_dnd", allowed).apply()
+        if (!allowed) runCatching { PhoneDnd.apply(this, false) }
+    }
+
+    private fun checkSetup(keepMessage: Boolean = false) {
+        BridgeAccess.grant(this)
+        FrameworkConnection.refreshScope()
+        revision++
+        runCatching { SyncProvider.call(this, "refresh", null, null) }
+        if (!keepMessage) message = getString(R.string.setup_refreshed)
+    }
+
+    private fun packageDetail(info: PackageInfo?, compatible: Boolean, scoped: Boolean): String = when {
+        info == null -> getString(R.string.package_missing)
+        !compatible -> getString(R.string.unsupported_build, info.versionName.orEmpty())
+        !scoped -> getString(R.string.enable_clock_scope)
+        else -> info.versionName.orEmpty()
+    }
+
+    private fun packageHasPermission(pkg: String, permission: String): Boolean =
+        packageManager.checkPermission(permission, pkg) == PackageManager.PERMISSION_GRANTED
+
+    private fun pluginHasPermission(permission: String): Boolean = packageHasPermission(Config.WATCH, permission)
+
+    private fun openPluginSettings() = openPackageSettings(Config.WATCH)
+
+    private fun openPackageSettings(pkg: String) {
+        openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", pkg, null)))
+    }
+
+    private fun openManager() {
+        try {
+            startActivity(Intent("org.lsposed.manager.LAUNCH_MANAGER").setPackage("com.android.shell"))
+        } catch (_: RuntimeException) {
+            message = getString(R.string.open_manager_error)
+        }
+    }
+
+    private fun openApp(vararg packages: String) {
+        val intent = packages.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+        if (intent == null) message = getString(R.string.no_launchable_app) else openIntent(intent)
+    }
+
+    private fun openIntent(intent: Intent) {
+        runCatching { startActivity(intent) }.onFailure { message = getString(R.string.screen_unavailable) }
+    }
+
+    private data class RuntimeStatus(
+        val clock: String? = null,
+        val watch: String? = null,
+        val modes: String? = null,
+        val sleep: String? = null,
+        val connection: String? = null,
+        val connectionTime: Long = 0,
+        val camera: String? = null,
+        val cameraTime: Long = 0,
+        val cameraGate: String? = null,
+        val cameraPreview: String? = null,
+        val weather: String? = null,
+        val todosReady: Boolean = false,
+    )
+}
+
+private object FrameworkConnection : XposedServiceHelper.OnServiceListener {
+    private var registered = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    var binding by mutableStateOf<Binding?>(null)
+        private set
+
+    fun connect() {
+        if (!registered) {
+            registered = true
+            XposedServiceHelper.registerListener(this)
+        }
+    }
+
+    fun refreshScope() {
+        val old = binding ?: return
+        runCatching { binding = old.copy(scope = old.service.scope.toSet()) }
+    }
+
+    override fun onServiceBind(service: XposedService) {
+        val connected = runCatching {
+            val api = service.apiVersion
+            if (api < 102) return
+            Binding(service, api, service.scope.toSet(), service.getRemotePreferences(Config.PREFS))
+        }.getOrNull() ?: return
+        main.post { binding = connected }
+    }
+
+    override fun onServiceDied(service: XposedService) {
+        main.post { if (binding?.service == service) binding = null }
+    }
+
+    data class Binding(
+        val service: XposedService,
+        val api: Int,
+        val scope: Set<String>,
+        val preferences: SharedPreferences,
+    )
+}

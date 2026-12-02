@@ -1,0 +1,50 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <queries>
+        <package android:name="com.android.deskclock" />
+        <package android:name="com.android.camera" />
+        <package android:name="com.google.android.wearable.app.cn" />
+        <package android:name="com.google.android.wearable.app" />
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.miui.notes" />
+        <package android:name="com.android.calendar" />
+        <package android:name="com.android.soundrecorder" />
+        <package android:name="com.miui.weather2" />
+        <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.android.mms" />
+        <package android:name="com.mi.health" />
+        <package android:name="com.xiaomi.healthkit" />
+        <package android:name="com.sec.android.app.shealth" />
+        <package android:name="com.samsung.android.app.watchmanager" />
+        <package android:name="com.samsung.wearable.watch7plugin" />
+        <package android:name="com.samsung.wearable.watchuniteplugin" />
+        <package android:name="com.samsung.android.shealthmonitor" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <intent>
+            <action android:name="android.settings.SECURITY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.app.action.SET_NEW_PASSWORD" />
+        </intent>
+    </queries>
+    <permission android:name="${applicationId}.permission.BRIDGE" android:protectionLevel="signature" />
+    <application android:label="@string/app_name" android:description="@string/module_description"
+        android:allowBackup="false" android:localeConfig="@xml/locales_config" android:icon="@drawable/ic_watch_sync" android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".PairingBootReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".DndExpiryReceiver" android:exported="false" />
+        <service android:name=".PairingBootJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <provider android:name=".SyncProvider" android:authorities="${applicationId}.state"
+            android:exported="true" android:readPermission="${applicationId}.permission.BRIDGE"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

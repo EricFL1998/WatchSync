@@ -1,0 +1,459 @@
+package io.github.watchsync;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Process;
+import android.os.SystemClock;
+import java.util.ArrayList;
+
+public final class SyncProvider extends ContentProvider {
+    static final Uri URI = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".state");
+    static final Uri CLOCK_EVENT = URI.buildUpon().appendPath("clock").build();
+    static final Uri PHONE_EVENT = URI.buildUpon().appendPath("phone").build();
+    static final Uri COMMAND_EVENT = URI.buildUpon().appendPath("command").build();
+    static final Uri CAMERA_EVENT = URI.buildUpon().appendPath("camera").build();
+    static final Uri CAMERA_STATE_EVENT = URI.buildUpon().appendPath("camera-state").build();
+    static final Uri SCALE_SOURCE_EVENT = URI.buildUpon().appendPath("scale-source").build();
+    static final Uri SCALE_TARGET_EVENT = URI.buildUpon().appendPath("scale-target").build();
+    static final Uri HEALTH_SOURCE_EVENT = URI.buildUpon().appendPath("health-source").build();
+    static final Uri HEALTH_TARGET_EVENT = URI.buildUpon().appendPath("health-target").build();
+    static final Uri TODO_EVENT = URI.buildUpon().appendPath("todo").build();
+    static final Uri RECORDING_EVENT = URI.buildUpon().appendPath("recording").build();
+    static final int MAX_PAYLOAD = 160_000;
+    private final ArrayList<Bundle> commands = new ArrayList<>();
+    private long nextCommandId = 0;
+    private final CameraShutterSlot cameraShutter = new CameraShutterSlot();
+    private Bundle previewRequest;
+    private Bundle previewState;
+    private IBinder todoEndpoint;
+    private long todoPluginReadyAt;
+    private SharedPreferences state;
+    private RecordingQueue recordings;
+    private HealthExchange health;
+    private ScaleExchange scales;
+    private Context context;
+
+    @Override public boolean onCreate() {
+        context = getContext();
+        state = context.getSharedPreferences("bridge_state", Context.MODE_PRIVATE);
+        recordings = new RecordingQueue(context);
+        health = new HealthExchange(state, () -> notifyAt(HEALTH_SOURCE_EVENT), () -> notifyAt(HEALTH_TARGET_EVENT));
+        scales = new ScaleExchange(state, () -> notifyAt(SCALE_SOURCE_EVENT), () -> notifyAt(SCALE_TARGET_EVENT));
+        return true;
+    }
+
+    @Override public Bundle call(String method, String arg, Bundle extras) {
+        if ("get_weather".equals(method)) return weatherSnapshot();
+        if (method.startsWith("scale_")) return scaleCall(method, extras);
+        if (method.startsWith("health_") && !"health_connection".equals(method)) return healthCall(method, extras);
+        return callLocked(method, arg, extras);
+    }
+
+    private synchronized Bundle callLocked(String method, String arg, Bundle extras) {
+        final int uid = Binder.getCallingUid();
+        final String caller = getCallingPackage();
+        final boolean own = uid == Process.myUid();
+        long identity = Binder.clearCallingIdentity();
+        try {
+            PackageInfo info = own || caller == null ? null : Config.info(context, caller);
+            boolean clock = Config.CLOCK.equals(caller) && Config.clockSupported(info);
+            boolean plugin = Config.WATCH.equals(caller) && Config.pluginSupported(info);
+            boolean camera = Config.CAMERA.equals(caller) && Config.cameraSupported(info);
+            boolean notes = Config.NOTES_APP.equals(caller) && Config.notesSupported(info);
+            boolean recorder = Config.RECORDER_APP.equals(caller) && Config.recorderSupported(info);
+            switch (method) {
+                case "clock" -> {
+                    require(clock);
+                    if (extras == null) throw new IllegalArgumentException("Missing Clock snapshot");
+                    var change = state.edit();
+                    long now = System.currentTimeMillis();
+                    for (String key : new String[]{"a", "w", "b", "sleep"}) {
+                        if (extras.containsKey(key)) {
+                            change.putString(key, bounded(extras, key)).putLong(key + "_time", now);
+                        }
+                    }
+                    if (extras.containsKey("a")) change.putBoolean("alarm_identity", extras.getBoolean("alarm_identity"));
+                    change.putLong("clock_time", now).apply();
+                    notifyAt(CLOCK_EVENT);
+                }
+                case "ring", "timer" -> {
+                    require(clock);
+                    String payload = bounded(extras, "value");
+                    state.edit().putString(method, payload)
+                        .putLong(method + "_time", System.currentTimeMillis()).apply();
+                    notifyAt(CLOCK_EVENT);
+                }
+                case "get_clock" -> {
+                    require(plugin);
+                    Bundle result = new Bundle();
+                    for (String key : new String[]{"a", "w", "b", "sleep", "ring", "timer"}) {
+                        result.putString(key, state.getString(key, null));
+                        result.putLong(key + "_time", state.getLong(key + "_time", 0));
+                    }
+                    result.putBoolean("alarm_identity", state.getBoolean("alarm_identity", false));
+                    return result;
+                }
+                case "queue" -> {
+                    require(plugin);
+                    String payload = bounded(extras, "value");
+                    long now = SystemClock.elapsedRealtime();
+                    commands.removeIf(entry -> now - entry.getLong("time") >= 45_000);
+                    if (commands.size() >= 32 || payload.length() > 1024) return null;
+                    Bundle command = new Bundle();
+                    command.putString("value", payload);
+                    command.putLong("id", ++nextCommandId);
+                    command.putLong("time", now);
+                    commands.add(command);
+                    notifyAt(COMMAND_EVENT);
+                }
+                case "commands" -> {
+                    require(clock);
+                    Bundle result = new Bundle();
+                    result.putParcelableArrayList("entries", new ArrayList<>(commands));
+                    return result;
+                }
+                case "ack" -> {
+                    require(clock);
+                    long id = extras.getLong("id");
+                    commands.removeIf(entry -> entry.getLong("id") == id);
+                }
+                case "camera_shutter" -> {
+                    require(plugin);
+                    long issued = extras.getLong("issued");
+                    long now = SystemClock.elapsedRealtimeNanos();
+                    long session = extras.getLong("session");
+                    Bundle result = new Bundle();
+                    boolean validSession = session == 0 || (previewRequest != null && previewRequest.getLong("session") == session);
+                    if (validSession && cameraShutter.offer(issued, session, now)) {
+                        result.putBoolean("accepted", true);
+                        notifyAt(CAMERA_EVENT);
+                    }
+                    return result;
+                }
+                case "camera_supported" -> {
+                    require(plugin);
+                    Bundle result = new Bundle();
+                    result.putBoolean("available", Config.cameraSupported(Config.info(context, Config.CAMERA)));
+                    result.putBoolean("bluetooth", context.getPackageManager().checkPermission(
+                        android.Manifest.permission.BLUETOOTH_CONNECT, Config.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED);
+                    return result;
+                }
+                case "camera_preview_start" -> {
+                    require(plugin);
+                    String address = extras.getString("address");
+                    long session = extras.getLong("session");
+                    if (session <= 0 || address == null || !android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)) {
+                        throw new IllegalArgumentException("Invalid camera preview target");
+                    }
+                    previewRequest = new Bundle();
+                    previewRequest.putLong("session", session);
+                    previewRequest.putString("address", address);
+                    previewRequest.putLong("received", SystemClock.elapsedRealtime());
+                    previewState = new Bundle();
+                    previewState.putLong("session", session);
+                    notifyAt(CAMERA_EVENT);
+                }
+                case "camera_preview_end" -> {
+                    require(plugin);
+                    if (previewRequest != null && previewRequest.getLong("session") == extras.getLong("session")) {
+                        previewRequest = null;
+                        previewState = null;
+                        cameraShutter.cancel(extras.getLong("session"));
+                        notifyAt(CAMERA_EVENT);
+                    }
+                }
+                case "camera_preview_request" -> {
+                    require(camera);
+                    return previewRequest == null ? Bundle.EMPTY : new Bundle(previewRequest);
+                }
+                case "camera_preview_state" -> {
+                    require(plugin);
+                    return previewState == null ? Bundle.EMPTY : new Bundle(previewState);
+                }
+                case "camera_preview_report" -> {
+                    require(camera);
+                    if (previewState == null || previewState.getLong("session") != extras.getLong("session")) return Bundle.EMPTY;
+                    if (extras.containsKey("capture")) {
+                        previewState.putInt("capture_serial", previewState.getInt("capture_serial") + 1);
+                        previewState.putBoolean("capture", extras.getBoolean("capture"));
+                    } else if (java.util.Set.of("starting", "ready", "streaming", "failed", "closed").contains(extras.getString("phase", ""))) {
+                        previewState.putString("phase", extras.getString("phase"));
+                        previewState.putBoolean("front", extras.getBoolean("front"));
+                    } else return Bundle.EMPTY;
+                    notifyAt(CAMERA_STATE_EVENT);
+                }
+                case "camera_take_shutter" -> {
+                    require(camera);
+                    var request = cameraShutter.take(SystemClock.elapsedRealtimeNanos());
+                    if (request == null) return Bundle.EMPTY;
+                    Bundle result = new Bundle();
+                    result.putLong("issued", request.issued());
+                    result.putLong("session", request.session());
+                    return result;
+                }
+                case "status" -> {
+                    require(plugin || clock);
+                    if (arg == null || !arg.matches("[a-z_]{1,30}")) return null;
+                    if ("connection".equals(arg) || "camera".equals(arg) || "camera_gate".equals(arg)
+                            || "camera_preview".equals(arg) || "weather".equals(arg)) require(plugin);
+                    state.edit().putString("status_" + arg, bounded(extras, "value"))
+                        .putLong("status_time_" + arg, System.currentTimeMillis()).apply();
+                }
+                case "health_connection" -> {
+                    require(Config.XIAOMI_HEALTH.equals(caller) && Config.xiaomiHealthSupported(info));
+                    String status = WatchLink.freshState(state.getString("status_connection", null),
+                        state.getLong("status_time_connection", 0L), System.currentTimeMillis());
+                    int label = switch (status) {
+                        case "connected" -> R.string.xiaomi_badge_connected;
+                        case "disconnected" -> R.string.xiaomi_badge_disconnected;
+                        default -> R.string.xiaomi_badge_unavailable;
+                    };
+                    Bundle result = new Bundle();
+                    result.putString("label", context.getString(label));
+                    result.putBoolean("connected", "connected".equals(status));
+                    return result;
+                }
+                case "get_dnd" -> {
+                    require(plugin);
+                    return PhoneDnd.read(context);
+                }
+                case "todo_register" -> {
+                    require(notes);
+                    PackageInfo watch = Config.info(context, Config.WATCH);
+                    int watchUid = Config.pluginSupported(watch) && watch.applicationInfo != null
+                        ? watch.applicationInfo.uid : -1;
+                    IBinder endpoint = extras == null || watchUid < 0 ? null : extras.getBinder("notes");
+                    if (!java.util.Objects.equals(todoEndpoint, endpoint)) {
+                        todoEndpoint = endpoint;
+                        notifyAt(TODO_EVENT);
+                    }
+                    Bundle result = new Bundle();
+                    result.putInt("uid", watchUid);
+                    return result;
+                }
+                case "todo_endpoint" -> {
+                    require(plugin);
+                    Bundle result = new Bundle();
+                    if (todoEndpoint != null && todoEndpoint.isBinderAlive()) result.putBinder("notes", todoEndpoint);
+                    return result;
+                }
+                case "todo_changed" -> {
+                    require(notes);
+                    notifyAt(TODO_EVENT);
+                }
+                case "todo_plugin_ready" -> {
+                    require(plugin);
+                    todoPluginReadyAt = extras != null && extras.getBoolean("ready") ? SystemClock.elapsedRealtime() : 0;
+                }
+                case "todo_ready" -> {
+                    require(own);
+                    Bundle result = new Bundle();
+                    result.putBoolean("ready", todoPluginReadyAt > 0
+                        && SystemClock.elapsedRealtime() - todoPluginReadyAt <= 120_000L
+                        && todoEndpoint != null && todoEndpoint.isBinderAlive());
+                    return result;
+                }
+                case "recording_enqueue" -> {
+                    require(plugin);
+                    if (recordings.enqueue(arg, extras)) notifyAt(RECORDING_EVENT);
+                }
+                case "recording_pending" -> {
+                    require(recorder);
+                    return recordings.pending();
+                }
+                case "recording_ack" -> {
+                    require(recorder);
+                    recordings.acknowledge(arg, extras);
+                }
+                case "dnd_request" -> {
+                    require(plugin);
+                    if (extras != null) PhoneDnd.apply(context, extras.getBoolean("on"),
+                        extras.getLong("end_at_ms"), extras.getInt("duration_minutes"));
+                }
+                case "refresh" -> {
+                    require(own);
+                    notifyAt(COMMAND_EVENT);
+                    notifyAt(PHONE_EVENT);
+                    notifyAt(TODO_EVENT);
+                }
+                default -> throw new IllegalArgumentException("Unknown bridge call");
+            }
+            return Bundle.EMPTY;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private Bundle scaleCall(String method, Bundle extras) {
+        boolean own = Binder.getCallingUid() == Process.myUid();
+        String caller = getCallingPackage();
+        long identity = Binder.clearCallingIdentity();
+        try {
+            switch (method) {
+                case "scale_configure" -> {
+                    require(own);
+                    var result = new Bundle();
+                    result.putBoolean("accepted", scales.configure(extras == null ? 0 : extras.getInt("mask"),
+                        extras != null && extras.getBoolean("authorize"), extras != null && extras.getBoolean("revoke")));
+                    result.putInt("mask", scales.mask());
+                    return result;
+                }
+                case "scale_status" -> {
+                    require(own);
+                    return scales.status();
+                }
+                case "scale_source_options", "scale_source_changed", "scale_source_session", "scale_offer" -> {
+                    require(Config.XIAOMI_HEALTH.equals(caller) && Config.xiaomiHealthSupported(Config.info(context, caller)));
+                    String session = extras == null ? null : extras.getString("session");
+                    String registry = extras == null ? null : extras.getString("registry");
+                    switch (method) {
+                        case "scale_source_options" -> { return scales.sourceOptions(session, registry); }
+                        case "scale_source_changed" -> scales.sourceChanged();
+                        case "scale_source_session" -> scales.updateSession(true, session, registry);
+                        case "scale_offer" -> scales.offer(extras);
+                    }
+                }
+                case "scale_target_open", "scale_target_session", "scale_pending", "scale_validate", "scale_ack" -> {
+                    require(Config.SAMSUNG_HEALTH.equals(caller) && Config.samsungHealthDataSupported(Config.info(context, caller)));
+                    String session = extras == null ? null : extras.getString("session");
+                    switch (method) {
+                        case "scale_target_open" -> scales.targetOpened();
+                        case "scale_target_session" -> scales.updateSession(false, session, null);
+                        case "scale_pending" -> { return scales.pending(session); }
+                        case "scale_validate" -> {
+                            var result = new Bundle();
+                            result.putBoolean("valid", scales.valid(extras));
+                            return result;
+                        }
+                        case "scale_ack" -> scales.acknowledge(extras);
+                    }
+                }
+                default -> throw new IllegalArgumentException("Unknown scale bridge call");
+            }
+            return Bundle.EMPTY;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private Bundle healthCall(String method, Bundle extras) {
+        final boolean own = Binder.getCallingUid() == Process.myUid();
+        final String caller = getCallingPackage();
+        long identity = Binder.clearCallingIdentity();
+        try {
+            switch (method) {
+                case "health_configure" -> {
+                    require(own);
+                    var result = new Bundle();
+                    result.putBoolean("accepted", health.configure(extras == null ? 0 : extras.getInt("mask"),
+                        extras != null && extras.getBoolean("authorize"), extras != null && extras.getBoolean("revoke")));
+                    result.putInt("mask", health.mask());
+                    return result;
+                }
+                case "health_status" -> { require(own); return health.status(); }
+                case "health_source_open", "health_source_request", "health_source_changed", "health_source_session",
+                     "health_source_chunk", "health_source_finished" -> {
+                    require(Config.SAMSUNG_HEALTH.equals(caller) && Config.samsungHealthDataSupported(Config.info(context, caller)));
+                    String session = extras == null ? null : extras.getString("session");
+                    if ("health_source_open".equals(method)) {
+                        health.requestOnOpen();
+                        return Bundle.EMPTY;
+                    }
+                    if ("health_source_changed".equals(method)) {
+                        health.sourceChanged();
+                        return Bundle.EMPTY;
+                    }
+                    if ("health_source_session".equals(method)) {
+                        health.updateSession(true, session);
+                        return Bundle.EMPTY;
+                    }
+                    if ("health_source_request".equals(method)) return health.sourceRequest(session);
+                    Bundle result = new Bundle();
+                    result.putBoolean("accepted", "health_source_chunk".equals(method)
+                        ? health.sourceChunk(extras) : health.sourceFinished(extras));
+                    return result;
+                }
+                default -> {
+                    require(Config.XIAOMI_HEALTH.equals(caller)
+                        && Config.xiaomiHealthSupported(Config.info(context, caller)));
+                    String session = extras == null ? null : extras.getString("session");
+                    switch (method) {
+                        case "health_target_open" -> health.requestOnOpen();
+                        case "health_target_session" -> health.updateSession(false, session);
+                        case "health_pending" -> { return health.pending(session); }
+                        case "health_validate" -> {
+                            Bundle result = new Bundle();
+                            result.putBoolean("valid", extras != null && health.validate(extras.getLong("generation"), extras.getInt("cursor"), session));
+                            return result;
+                        }
+                        case "health_ack" -> health.acknowledge(extras);
+                        default -> throw new IllegalArgumentException("Unknown health bridge call");
+                    }
+                }
+            }
+            return Bundle.EMPTY;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private Bundle weatherSnapshot() {
+        String caller = getCallingPackage();
+        require(Config.WATCH.equals(caller));
+        long identity = Binder.clearCallingIdentity();
+        try {
+            require(Config.pluginSupported(Config.info(context, caller)));
+            if (!state.getBoolean("allow_weather", false)
+                    || !Config.weatherSupported(Config.info(context, Config.WEATHER_APP))) return Bundle.EMPTY;
+            try {
+                var snapshot = XiaomiWeather.read(context);
+                if (snapshot == null || !state.getBoolean("allow_weather", false)) return Bundle.EMPTY;
+                var result = new Bundle();
+                result.putBoolean("ready", true);
+                return result;
+            } catch (java.io.IOException | RuntimeException unavailable) {
+                return Bundle.EMPTY;
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void notifyAt(Uri uri) {
+        context.getContentResolver().notifyChange(uri, null);
+    }
+
+    private static String bounded(Bundle extras, String key) {
+        String value = extras == null ? null : extras.getString(key);
+        if (value == null || value.length() > MAX_PAYLOAD) throw new IllegalArgumentException("Invalid bridge value");
+        return value;
+    }
+
+    private static void require(boolean allowed) {
+        if (!allowed) throw new SecurityException("Caller outside Watch Sync scope");
+    }
+
+    static Bundle call(Context context, String method, String arg, Bundle extras) {
+        return context.getContentResolver().call(URI, method, arg, extras);
+    }
+
+    static Bundle value(String value) {
+        Bundle bundle = new Bundle();
+        bundle.putString("value", value);
+        return bundle;
+    }
+
+    @Override public Cursor query(Uri uri, String[] p, String s, String[] a, String sort) { return null; }
+    @Override public String getType(Uri uri) { return null; }
+    @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }
+    @Override public int update(Uri uri, ContentValues v, String s, String[] a) { throw new UnsupportedOperationException(); }
+    @Override public int delete(Uri uri, String s, String[] a) { throw new UnsupportedOperationException(); }
+}

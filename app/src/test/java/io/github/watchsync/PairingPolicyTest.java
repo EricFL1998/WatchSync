@@ -1,0 +1,52 @@
+package io.github.watchsync;
+
+import static org.junit.Assert.*;
+import java.util.Set;
+import org.junit.Test;
+
+public class PairingPolicyTest {
+    @Test public void recognizesFutureNumberedManagersWithoutTrustingClones() {
+        assertEquals(PairingPolicy.Role.MANAGER, PairingPolicy.role("com.samsung.wearable.watch10plugin"));
+        assertEquals(PairingPolicy.Role.MANAGER, PairingPolicy.role(Config.UNIFIED));
+        assertTrue(PairingPolicy.signerAllowed("com.samsung.wearable.watch10plugin", Config.SAMSUNG_SIGNER));
+        assertFalse(PairingPolicy.signerAllowed("com.samsung.wearable.watch10plugin", Config.CLOCK_SIGNER));
+        assertFalse(PairingPolicy.signerAllowed("com.samsung.wearable.watch7plugin.fake", Config.SAMSUNG_SIGNER));
+    }
+
+    @Test public void keepsCompanionAccessWithinTheAllowlist() {
+        var selection = Set.of(PairingPolicy.Access.SMS);
+        assertTrue(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.READ_SMS", selection));
+        assertFalse(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.RECEIVE_SMS", selection));
+        assertFalse(PairingPolicy.permissionAllowed(PairingPolicy.Role.HEALTH, "android.permission.READ_SMS", selection));
+        assertFalse(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.WRITE_SECURE_SETTINGS", selection));
+        assertFalse(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.health.READ_HEART_RATE", selection));
+        assertTrue(PairingPolicy.signerAllowed(PairingPolicy.WEAR_CN, PairingPolicy.GOOGLE_SIGNER));
+        assertFalse(PairingPolicy.signerAllowed(PairingPolicy.WEAR_CN, Config.SAMSUNG_SIGNER));
+        assertTrue(PairingPolicy.signerAllowed(Config.SAMSUNG_HEALTH, Config.SAMSUNG_HEALTH_SIGNER));
+        assertFalse(PairingPolicy.signerAllowed(Config.WATCH, Config.SAMSUNG_HEALTH_SIGNER));
+    }
+
+    @Test public void keepsOptionalPermissionsOffWithoutTheirSyncFeatures() {
+        var manager = PairingPolicy.Role.MANAGER;
+        assertTrue(PairingPolicy.permissionAllowed(manager, "android.permission.BLUETOOTH_CONNECT", Set.of()));
+        assertFalse(PairingPolicy.permissionAllowed(manager, "android.permission.READ_SMS", Set.of()));
+        assertFalse(PairingPolicy.permissionAllowed(manager, "android.permission.READ_MEDIA_AUDIO", Set.of()));
+        assertFalse(PairingPolicy.permissionAllowed(manager, "android.permission.ACCESS_BACKGROUND_LOCATION", Set.of()));
+        assertFalse(PairingPolicy.permissionAllowed(manager, "android.permission.READ_CONTACTS", Set.of()));
+    }
+
+    @Test public void limitsOptionalPermissionsToTheSelectedRoleAndDirection() {
+        var selection = Set.of(PairingPolicy.Access.CALENDAR_READ, PairingPolicy.Access.RECORDINGS);
+        assertTrue(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.READ_CALENDAR", selection));
+        assertFalse(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.WRITE_CALENDAR", selection));
+        assertTrue(PairingPolicy.permissionAllowed(PairingPolicy.Role.MANAGER, "android.permission.READ_MEDIA_AUDIO", selection));
+        assertFalse(PairingPolicy.permissionAllowed(PairingPolicy.Role.WEAR_OS, "android.permission.READ_MEDIA_AUDIO", selection));
+    }
+
+    @Test public void nativePolicyRespectsEveryExistingVendorChoice() {
+        assertTrue(PairingPolicy.mayApplyNativePolicy(-1, "miuiAuto"));
+        assertFalse(PairingPolicy.mayApplyNativePolicy(7, "miuiAuto"));
+        assertFalse(PairingPolicy.mayApplyNativePolicy(7, "restrictBg"));
+        assertFalse(PairingPolicy.mayApplyNativePolicy(-1, null));
+    }
+}

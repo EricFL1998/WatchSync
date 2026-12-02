@@ -1,0 +1,332 @@
+package io.github.watchsync;
+
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONObject;
+
+/** Adapter for the stock Watch7 Camera Controller's signed Data Layer protocol. */
+final class StockWatchCamera {
+    private static final String OOBE_PATH = "/camera_controller_oobe";
+    private static final Set<String> COMMANDS = Set.of("notify-app-version",
+        "notify-camera-controller-mirroring-type", "notify-camera-controller-app-launched", "request-camera-start",
+        "request-current-states", CameraProbe.SHUTTER, "notify-camera-controller-app-terminated",
+        "request-camera-terminate", "request-wfd-disconnect", "request-wfd-on",
+        "notify-camera-controller-app-paused", "notify-camera-controller-app-resumed", "notify-success-mirroring");
+    private final WearBridge wear;
+    private final Context context;
+    private final SharedPreferences options;
+    private final ScheduledExecutorService executor;
+    private final SharedPreferences advertisement;
+    private String offeredBy;
+    private long offeredAt;
+    private boolean supportedVersion;
+    private boolean btRequested;
+    private boolean openRequested;
+    private String node;
+    private long session;
+    private long startedAt;
+    private String phase = "";
+    private int lastCaptureSerial;
+    private boolean paused;
+    private boolean cameraStartedSent;
+    private int mappingRetries;
+
+    StockWatchCamera(WearBridge wear, Context context, SharedPreferences options, ScheduledExecutorService executor) {
+        this.wear = wear;
+        this.context = context;
+        this.options = options;
+        this.executor = executor;
+        advertisement = context.getSharedPreferences("io.github.watchsync.camera_oobe", Context.MODE_PRIVATE);
+    }
+
+    boolean enabled() { return Config.enabled(options, Config.CAMERA_PREVIEW, false); }
+
+    boolean protectsAdvertisedController() {
+        return advertisement.contains("node");
+    }
+
+    void attach() {
+        context.getContentResolver().registerContentObserver(SyncProvider.CAMERA_STATE_EVENT, false,
+            ClockBridge.observe(() -> executor.execute(() -> publishStateWithRetry(session, 2))));
+        refreshAdvertisement();
+    }
+
+    void refreshAdvertisement() {
+        executor.execute(() -> safe(this::beginAdvertisement));
+    }
+
+    void refreshAfterConnection() {
+        executor.schedule(() -> safe(this::beginAdvertisement), 2, TimeUnit.SECONDS);
+    }
+
+    private void beginAdvertisement() throws Exception {
+        mappingRetries = 3;
+        advertise();
+    }
+
+    private boolean phoneReady() {
+        Bundle info = SyncProvider.call(context, "camera_supported", null, null);
+        return info != null && info.getBoolean("available") && info.getBoolean("bluetooth");
+    }
+
+    private void advertise() throws Exception {
+        if (!enabled() || !phoneReady()) {
+            if (session != 0) stop(true);
+            return;
+        }
+        Set<String> connected = wear.nodes();
+        Set<String> eligible = new HashSet<>(wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY));
+        eligible.retainAll(connected);
+        if (eligible.isEmpty()) {
+            // The Camera Controller activity may be disabled while its OOBE listener remains installed.
+            eligible.addAll(wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
+            eligible.retainAll(connected);
+        }
+        if (eligible.size() != 1) return;
+        String target = eligible.iterator().next();
+        if (!isBonded(wear.cameraWatchAddress(target))) {
+            wear.status("camera_preview", "pairing");
+            if (mappingRetries > 0) {
+                mappingRetries--;
+                executor.schedule(() -> safe(this::advertise), 1, TimeUnit.SECONDS);
+            }
+            return;
+        }
+        if (session != 0 && !target.equals(node)) stop(true);
+        wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+        advertisement.edit().putString("node", target).apply();
+        wear.status("camera_gate", "bt_enabled");
+    }
+
+    boolean intercept(Object event) throws Exception {
+        if (!enabled() || !CameraProbe.PATH.equals(Reflect.invoke(event, "getPath", new Class<?>[0]))) return false;
+        byte[] data = (byte[]) Reflect.invoke(event, "getData", new Class<?>[0]);
+        if (data == null || data.length == 0 || data.length > 4_096) return false;
+        JSONObject packet = new JSONObject(new String(data, StandardCharsets.UTF_8));
+        String command = packet.optString("msgId");
+        if (!COMMANDS.contains(command)) return false;
+        String source = (String) Reflect.invoke(event, "getSourceNodeId", new Class<?>[0]);
+        if (source == null || source.isEmpty()) return false;
+        long issued = SystemClock.elapsedRealtimeNanos();
+        String value = packet.optString("value");
+        executor.execute(() -> safe(() -> receive(source, command, value, issued)));
+        return true;
+    }
+
+    private void receive(String source, String command, String value, long issued) throws Exception {
+        if (!enabled()) return;
+        if (source.equals(node) && session != 0) {
+            switch (command) {
+                case "notify-app-version" -> {
+                    if (SystemClock.elapsedRealtime() - startedAt > 3_000) {
+                        stop(false);
+                        offeredBy = null;
+                    }
+                }
+                case CameraProbe.SHUTTER -> {
+                    if (!paused && "streaming".equals(phase)
+                            && CameraProbe.freshShutter(issued, 0, SystemClock.elapsedRealtimeNanos())) {
+                        Bundle request = new Bundle();
+                        request.putLong("issued", issued);
+                        request.putLong("session", session);
+                        Bundle accepted = SyncProvider.call(context, "camera_shutter", null, request);
+                        if (accepted == null || !accepted.getBoolean("accepted")) send(source, "on-cancel-capture", "");
+                    } else send(source, "on-cancel-capture", "");
+                    return;
+                }
+                case "request-current-states" -> { if ("streaming".equals(phase)) publishCurrentState(); return; }
+                case "notify-camera-controller-app-paused" -> { paused = true; return; }
+                case "notify-camera-controller-app-resumed" -> { paused = false; return; }
+                case "request-camera-terminate", "notify-camera-controller-app-terminated", "request-wfd-disconnect" -> {
+                    stop(false);
+                    return;
+                }
+                default -> { }
+            }
+        }
+        if (!wear.nodes().contains(source) || !wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY).contains(source)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (!source.equals(offeredBy) || now - offeredAt > 12_000) {
+            offeredBy = source;
+            offeredAt = now;
+            supportedVersion = false;
+            btRequested = false;
+            openRequested = false;
+        }
+        switch (command) {
+            case "notify-app-version" -> {
+                supportedVersion = CameraPreviewWire.WATCH_APP_VERSION.equals(new JSONObject(value).optString("appVersion"));
+                if (!supportedVersion) send(source, "phone-camera-not-support-controller", "");
+            }
+            case "notify-camera-controller-mirroring-type" -> btRequested = "bt".equals(new JSONObject(value).optString("mirroringType"));
+            case "notify-camera-controller-app-launched", "request-camera-start" -> openRequested = true;
+            case "request-wfd-on" -> { reportStartUnavailable(source, "failed"); return; }
+            default -> { return; }
+        }
+        if (supportedVersion && btRequested && openRequested && (session == 0 || !source.equals(node))) {
+            openRequested = false;
+            start(source, issued);
+        }
+    }
+
+    private void start(String source, long issued) throws Exception {
+        if (!phoneReady()) {
+            reportStartUnavailable(source, "failed");
+            return;
+        }
+        if (!CameraShutterBridge.canUseCameraNow(context)) {
+            reportStartUnavailable(source, "failed");
+            return;
+        }
+        String address = wear.cameraWatchAddress(source);
+        if (!isBonded(address)) {
+            reportStartUnavailable(source, "pairing");
+            return;
+        }
+        if (session != 0) stop(true);
+        node = source;
+        session = SystemClock.elapsedRealtimeNanos();
+        startedAt = SystemClock.elapsedRealtime();
+        phase = "";
+        paused = false;
+        lastCaptureSerial = 0;
+        cameraStartedSent = false;
+        Bundle request = new Bundle();
+        request.putLong("session", session);
+        request.putString("address", address);
+        long token = session;
+        executor.schedule(() -> safe(() -> {
+            if (session == token && phase.isEmpty()) {
+                Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
+                if (state != null && state.getLong("session") == token && state.getString("phase", "").isEmpty()) {
+                    wear.openXiaomiCamera(issued, true);
+                }
+            }
+        }), 850, TimeUnit.MILLISECONDS);
+        executor.schedule(() -> safe(() -> {
+            if (session == token && !"streaming".equals(phase)) {
+                wear.status("camera_preview", "failed");
+                stop(true);
+            }
+        }), 22, TimeUnit.SECONDS);
+        SyncProvider.call(context, "camera_preview_start", null, request);
+        wear.status("camera_preview", "waiting");
+        executor.schedule(() -> pollState(token), 200, TimeUnit.MILLISECONDS);
+    }
+
+    private void reportStartUnavailable(String target, String status) throws Exception {
+        wear.status("camera_preview", status);
+        send(target, "on-camera-terminated", "{}");
+    }
+
+    private void publishStateWithRetry(long token, int retries) {
+        if (token == 0 || session != token) return;
+        try {
+            publishState();
+        } catch (Exception | LinkageError e) {
+            Log.w("WatchSync", "Watch7 camera state could not be sent", e);
+            if (retries > 0) executor.schedule(() -> publishStateWithRetry(token, retries - 1), 300, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void pollState(long token) {
+        if (session != token) return;
+        publishStateWithRetry(token, 0);
+        // Android can defer ContentObserver callbacks while Galaxy Wearable is in the background.
+        if (session == token) {
+            int delay = "streaming".equals(phase) ? 500 : 225;
+            executor.schedule(() -> pollState(token), delay, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private boolean isBonded(String address) {
+        if (!BluetoothCameraPreview.bluetoothAllowed(context) || address == null
+                || !BluetoothAdapter.checkBluetoothAddress(address)) return false;
+        BluetoothManager manager = context.getSystemService(BluetoothManager.class);
+        BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+        return adapter != null && adapter.isEnabled()
+            && adapter.getRemoteDevice(address).getBondState() == BluetoothDevice.BOND_BONDED;
+    }
+
+    private void publishState() throws Exception {
+        if (session == 0) return;
+        Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
+        if (state == null || state.getLong("session") != session) {
+            stop(true);
+            return;
+        }
+        String next = state.getString("phase", "");
+        if (!phase.equals(next)) {
+            if (!cameraStartedSent && ("ready".equals(next) || "streaming".equals(next))) {
+                send(node, "on-camera-started", "");
+                cameraStartedSent = true;
+            }
+            switch (next) {
+                case "streaming" -> {
+                    var settings = new JSONObject().put("supportZoom", false).put("isZoomAvailable", false)
+                        .put("supportAngleChange", false).put("supportTouchFocus", false).put("zoomCategory", "NOT_SUPPORT");
+                    send(node, "on-set-special-states", settings.toString());
+                    publishCurrentState();
+                    wear.status("camera_preview", "streaming");
+                }
+                case "closed", "failed" -> {
+                    wear.status("camera_preview", next);
+                    stop(true);
+                    return;
+                }
+                default -> { }
+            }
+            phase = next;
+        }
+        int serial = state.getInt("capture_serial");
+        if (serial > lastCaptureSerial) {
+            send(node, state.getBoolean("capture") ? "on-picture-taken" : "on-cancel-capture", "");
+            lastCaptureSerial = serial;
+        }
+    }
+
+    private void publishCurrentState() throws Exception {
+        Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
+        if (state == null || state.getLong("session") != session) return;
+        var current = new JSONObject().put("modeName", "Photo").put("isRecordingMode", false)
+            .put("isSupported", 1).put("lensState", state.getBoolean("front") ? "front" : "back")
+            .put("flashState", "off").put("timerState", "disabled").put("orientation", 0)
+            .put("previewWidth", CameraPreviewWire.SIZE).put("previewHeight", CameraPreviewWire.SIZE)
+            .put("supportNewTimerConcept", false).put("zoomLevel", 100).put("zoomMin", 100).put("zoomMax", 100);
+        send(node, "on-set-current-states", current.toString());
+    }
+
+    private void stop(boolean tellWatch) throws Exception {
+        String target = node;
+        Bundle request = new Bundle();
+        request.putLong("session", session);
+        session = 0;
+        node = null;
+        phase = "";
+        SyncProvider.call(context, "camera_preview_end", null, request);
+        if (!tellWatch) wear.status("camera_preview", "closed");
+        if (tellWatch && target != null) send(target, "on-camera-terminated", "{}");
+    }
+
+    private void send(String source, String command, String value) throws Exception {
+        String body = new JSONObject().put("msgId", command).put("value", value).toString();
+        wear.sendTo(source, CameraProbe.PATH, body);
+    }
+
+    private static void safe(WatchModule.Checked action) {
+        WatchModule.safely("stock Watch7 camera", action);
+    }
+}

@@ -1,0 +1,359 @@
+package io.github.watchsync;
+
+import android.app.Application;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
+import io.github.libxposed.api.XposedModule;
+import java.lang.reflect.Method;
+
+public final class WatchModule extends XposedModule {
+    private static final String TAG = "WatchSync";
+    private String processName;
+    private volatile ClockBridge clock;
+    private volatile WearBridge wear;
+    private boolean xiaomiHealthHooked;
+    private boolean cameraHooked;
+    private boolean samsungHealthHooked;
+    private final java.util.List<SharedPreferences.OnSharedPreferenceChangeListener> listeners =
+        new java.util.ArrayList<>();
+
+    @Override public void onModuleLoaded(ModuleLoadedParam param) {
+        processName = param.getProcessName();
+    }
+
+    @Override public void onPackageReady(PackageReadyParam param) {
+        if (!param.isFirstPackage()) return;
+        String pkg = param.getPackageName();
+        ClassLoader loader = param.getClassLoader();
+        SharedPreferences prefs;
+        try {
+            prefs = getRemotePreferences(Config.PREFS);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "LSPosed preferences unavailable", e);
+            return;
+        }
+        boolean stockNotificationProcess = Config.WATCH.equals(pkg) && (Config.WATCH + ":persistent").equals(processName);
+        boolean samsungHealthRemote = Config.SAMSUNG_HEALTH.equals(pkg) && (pkg + ":remote").equals(processName);
+        boolean xiaomiHealthDevice = Config.XIAOMI_HEALTH.equals(pkg) && (pkg + ":device").equals(processName);
+        boolean main = pkg.equals(processName) && (Config.CLOCK.equals(pkg) || Config.WATCH.equals(pkg)
+            || Config.NOTES_APP.equals(pkg) || Config.XIAOMI_HEALTH.equals(pkg)
+            || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
+            || Config.SAMSUNG_HEALTH.equals(pkg) || Config.CAMERA.equals(pkg)
+            || Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg) || PairingPolicy.POWERKEEPER.equals(pkg));
+        if (!main && !stockNotificationProcess && !samsungHealthRemote && !xiaomiHealthDevice) return;
+        try {
+            Method create = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
+            hook(create).intercept(chain -> {
+                Application app = (Application) chain.getArg(0);
+                if (!pkg.equals(app.getPackageName())) return chain.proceed();
+                if (Config.NOTES_APP.equals(pkg) || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
+                        || samsungHealthRemote || xiaomiHealthDevice) {
+                    Object result = chain.proceed();
+                    safely("start " + processName, () -> initialize(app, pkg, loader, prefs));
+                    return result;
+                }
+                safely("start " + processName, () -> initialize(app, pkg, loader, prefs));
+                return chain.proceed();
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "Cannot hook Android application startup", e);
+        }
+    }
+
+    private void initialize(Context app, String pkg, ClassLoader loader, SharedPreferences prefs) {
+        var info = Config.info(app, pkg);
+        if (Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg)) {
+            if (Config.signed(info, Config.SAMSUNG_SIGNER) && prefs.getBoolean(Config.HEALTH, false)) {
+                if (Config.SHM.equals(pkg)) ShmCompat.installPhone(this, loader);
+                else ShmCompat.installPlugin(this, loader);
+            }
+            return;
+        }
+        if (Config.CALENDAR_APP.equals(pkg)) {
+            if (Config.shiftsSupported(info)) {
+                installFeature("Xiaomi shift calendar", () -> ShiftBridge.install(this, loader, app, prefs));
+            }
+            return;
+        }
+        if (Config.RECORDER_APP.equals(pkg)) {
+            if (Config.recorderSupported(info)) {
+                installFeature("Xiaomi Recorder import", () -> RecordingBridge.startRecorder(this, app, loader, prefs));
+            }
+            return;
+        }
+        if (Config.NOTES_APP.equals(pkg)) {
+            if (Config.notesSupported(info)) {
+                installFeature("Xiaomi Notes tasks", () -> new NotesTodos(app, prefs, loader).start(this));
+            }
+            return;
+        }
+        if ((Config.WATCH + ":persistent").equals(processName)) {
+            if (Config.pluginSupported(info)) installNotificationHooks(loader, prefs);
+            return;
+        }
+        if (Config.SAMSUNG_HEALTH.equals(pkg)) {
+            if (!samsungHealthHooked) {
+                samsungHealthHooked = true;
+                if (pkg.equals(processName) && Config.samsungHealthSupported(info)) {
+                    installFeature("Samsung Health local feature region", () -> SamsungHealthRegion.install(this, loader, prefs));
+                }
+                if (Config.samsungHealthDataSupported(info)) {
+                    if (pkg.equals(processName)) {
+                        installFeature("Samsung Health history", () -> SamsungHealthHistory.install((Application) app, loader, prefs));
+                    } else {
+                        installFeature("Samsung Health wearable import", () -> SamsungHealthHistory.installLive(this, (Application) app, loader, prefs));
+                        installFeature("Samsung Health scale import", () -> SamsungScaleSink.install(app, loader, prefs));
+                    }
+                }
+            }
+            return;
+        }
+        if (Config.CAMERA.equals(pkg) && !cameraHooked && Config.cameraSupported(info)) {
+            safely("Xiaomi Camera shutter", () -> {
+                CameraShutterBridge.install(this, loader, app, prefs);
+                cameraHooked = true;
+            });
+            return;
+        }
+        if (PairingPolicy.POWERKEEPER.equals(pkg) && Config.powerKeeperSupported(info)) {
+            safely("PowerKeeper native policy", () ->
+                PowerKeeperBridge.install(this, loader, getRemotePreferences(PairingPolicy.SETTINGS)));
+            return;
+        }
+        if (Config.CLOCK.equals(pkg) && clock == null && Config.clockSupported(info)) {
+            clock = new ClockBridge(app, loader, prefs);
+            installClock(loader);
+            clock.start();
+        }
+        if (Config.XIAOMI_HEALTH.equals(pkg) && !xiaomiHealthHooked && Config.xiaomiHealthSupported(info)) {
+            xiaomiHealthHooked = true;
+            installFeature("Xiaomi Health scale export", () -> XiaomiScaleSource.install(this, app, loader, prefs, pkg.equals(processName)));
+            if (pkg.equals(processName)) {
+                installFeature("Xiaomi Health record bridge", () -> XiaomiHealthData.install(this, app, loader, prefs));
+                installFeature("Xiaomi Health connection indicator", () -> XiaomiHealthIndicator.install(this, loader, prefs));
+            }
+            return;
+        }
+        if (Config.WATCH.equals(pkg) && Config.pluginSupported(info)) {
+            if (prefs.getBoolean(Config.HEALTH, false)) ShmCompat.installPlugin(this, loader);
+            if (wear == null) {
+                wear = new WearBridge(app, loader, prefs);
+                installWatch(loader, prefs, app);
+                wear.start();
+            }
+        }
+    }
+
+    private void installClock(ClassLoader loader) {
+        safely("track Xiaomi Alarm row identity", () -> {
+            Class<?> database = Reflect.type(loader, "com.android.deskclock.AlarmDatabaseHelper");
+            hook(Reflect.method(database, "commonInsert", android.content.ContentValues.class))
+                .intercept(chain -> {
+                    synchronized (clock.alarmIdentity) {
+                        Object result = chain.proceed();
+                        if (result instanceof android.net.Uri row) safely("renew alarm row identity", () ->
+                            clock.alarmIdentity.inserted(Integer.parseInt(row.getLastPathSegment())));
+                        return result;
+                    }
+                });
+            Class<?> provider = Reflect.type(loader, "com.android.deskclock.AlarmProvider");
+            Method update = Reflect.method(provider, "update", android.net.Uri.class,
+                android.content.ContentValues.class, String.class, String[].class);
+            Method delete = Reflect.method(provider, "delete", android.net.Uri.class, String.class, String[].class);
+            for (Method mutation : java.util.List.of(update, delete)) {
+                hook(mutation).intercept(chain -> {
+                    android.net.Uri row = (android.net.Uri) chain.getArg(0);
+                    var parts = row.getPathSegments();
+                    if (parts.isEmpty() || !"alarm".equals(parts.get(0))) return chain.proceed();
+                    synchronized (clock.alarmIdentity) { return chain.proceed(); }
+                });
+            }
+            clock.alarmInsertTracked();
+        });
+        safely("alarm ringing hook", () -> {
+            Class<?> alarm = Reflect.type(loader, "com.android.deskclock.Alarm");
+            Class<?> service = Reflect.type(loader, "com.android.deskclock.alarm.alert.AlarmService");
+            hook(Reflect.method(service, "play", alarm)).intercept(chain -> {
+                Object result = chain.proceed();
+                clock.ring(chain.getArg(0));
+                return result;
+            });
+            hook(Reflect.method(service, "onDestroy")).intercept(chain -> {
+                Object result = chain.proceed();
+                clock.ringEnded();
+                return result;
+            });
+        });
+        safely("bedtime settings hook", () -> {
+            Class<?> bedtime = Reflect.type(loader, "com.android.deskclock.alarm.bedtime.BedtimeUtil");
+            for (Method method : bedtime.getDeclaredMethods()) {
+                if (!java.util.Set.of("saveSleepAlarm", "setBedtimeOpenState", "setBedTimeCompleted")
+                        .contains(method.getName())) continue;
+                hook(method).intercept(chain -> {
+                    Object result = chain.proceed();
+                    clock.bedtimeChanged();
+                    return result;
+                });
+            }
+        });
+    }
+
+    private void installWatch(ClassLoader loader, SharedPreferences prefs, Context app) {
+        safely("Xiaomi weather preview", wear.weather::start);
+        installMessages(loader, "com.samsung.android.companionapps.alarm.sync.AlarmSyncService", false);
+        installMessages(loader, "com.samsung.android.companionapps.timer.sync.TimerSyncService", true);
+        safely("refresh stock watch connection", () -> {
+            Class<?> receiver = Reflect.type(loader,
+                "com.samsung.android.companionapps.calendar.connection.WatchConnectionReceiver");
+            hook(Reflect.method(receiver, "onReceive", Context.class, Intent.class)).intercept(chain -> {
+                Object result = chain.proceed();
+                wear.onConnectionChanged();
+                return result;
+            });
+        });
+        safely("camera controller diagnostics", () -> {
+            Class<?> service = Reflect.type(loader,
+                "com.samsung.android.companionapps.cameracontroller.datalayer.WearConnection");
+            Class<?> event = Reflect.type(loader, WearBridge.GMS + "B");
+            hook(Reflect.method(service, "onMessageReceived", event)).intercept(chain -> {
+                try {
+                    if (wear.stockCamera.intercept(chain.getArg(0))) return null;
+                } catch (Exception e) { Log.w(TAG, "Stock camera message could not be read", e); }
+                if (Config.enabled(prefs, Config.CAMERA_PROBE, false) || Config.enabled(prefs, Config.CAMERA_SHUTTER, false)
+                        || Config.enabled(prefs, Config.CAMERA_OPEN, false)) {
+                    safely("observe camera controller", () -> wear.observeCamera(chain.getArg(0)));
+                }
+                return chain.proceed();
+            });
+        });
+        safely("camera support diagnostics", () -> {
+            Class<?> sender = Reflect.type(loader,
+                "com.samsung.android.companionapps.cameracontroller.interfaceconnection.CamCtrlEnableSender");
+            Method validate = Reflect.method(sender, "validateDevice");
+            hook(Reflect.method(sender, "sendMessage", Context.class)).intercept(chain -> {
+                if (wear.stockCamera.enabled()) {
+                    wear.stockCamera.refreshAdvertisement();
+                    return null;
+                }
+                // On the unsupported stock path the sender disables the whole controller on CN firmware.
+                if (wear.stockCamera.protectsAdvertisedController()
+                        && Boolean.FALSE.equals(validate.invoke(chain.getThisObject()))) return null;
+                return chain.proceed();
+            });
+            hook(validate).intercept(chain -> {
+                Object result = chain.proceed();
+                if (Boolean.FALSE.equals(result) && Config.enabled(prefs, Config.CAMERA_PROBE, false)) {
+                    wear.observeCameraGate();
+                }
+                return result;
+            });
+        });
+        safely("native Xiaomi SMS", () -> MessagesBridge.install(this, loader, app, prefs));
+        safely("native calendar", () -> CalendarBridge.install(this, loader, app, prefs));
+        installFeature("Xiaomi todos", () -> ReminderBridge.installPlugin(this, app, loader, prefs));
+        installFeature("Watch recordings", () -> RecordingBridge.installPlugin(this, app, loader, prefs));
+        safely("alarm availability record", () -> {
+            Class<?> info = Reflect.type(loader, "com.samsung.android.companionapps.alarm.model.ClockPackageInfo");
+            hook(Reflect.method(info, "createDataItem")).intercept(chain -> {
+                Object item = chain.proceed();
+                if (wear.shouldAdvertise() && Config.info(app, Config.SAMSUNG_CLOCK) == null) {
+                    safely("adjust alarm availability record", () -> wear.overrideAdvertisedItem(item));
+                }
+                return item;
+            });
+        });
+        safely("watch DND hook", () -> {
+            Class<?> manager = Reflect.type(loader,
+                "com.samsung.android.companionservice.settings.dnd.DndTurnOnNowDataItemManager");
+            hook(Reflect.method(manager, "onDataChanged", Reflect.type(loader, WearBridge.GMS + "r")))
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    Object item = chain.getArg(0);
+                    // Read the DataItem before the listener releases its shared DataBuffer.
+                    safely("read watch DND", () -> wear.onDndItem(item));
+                    return result;
+                });
+        });
+    }
+
+    private void installNotificationHooks(ClassLoader loader, SharedPreferences prefs) {
+        installFeature("stock notification controls", () -> {
+            Class<?> listener = Reflect.type(loader,
+                "com.google.android.libraries.wear.companion.notification.service.CompanionNotificationListenerService");
+            hook(Reflect.method(listener, "onNotificationPosted", StatusBarNotification.class,
+                NotificationListenerService.RankingMap.class)).intercept(chain -> {
+                    StatusBarNotification notification = (StatusBarNotification) chain.getArg(0);
+                    return allowsNotification(notification, prefs) ? chain.proceed() : null;
+                });
+            for (Method method : listener.getDeclaredMethods()) {
+                if (!method.getName().equals("getActiveNotifications") ||
+                        method.getReturnType() != StatusBarNotification[].class) continue;
+                hook(method).intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (!(result instanceof StatusBarNotification[] current)) return result;
+                    return java.util.Arrays.stream(current).filter(item -> allowsNotification(item, prefs))
+                        .toArray(StatusBarNotification[]::new);
+                });
+            }
+        });
+    }
+
+    private void installMessages(ClassLoader loader, String service, boolean timer) {
+        safely("install watch commands for " + service, () -> {
+            Class<?> type = Reflect.type(loader, service);
+            Class<?> event = Reflect.type(loader, WearBridge.GMS + "B");
+            hook(Reflect.method(type, "onMessageReceived", event)).intercept(chain -> {
+                try {
+                    if (wear.handleMessage(chain.getArg(0), timer)) return null;
+                } catch (Exception e) {
+                    Log.w(TAG, "Watch command could not be read", e);
+                }
+                return chain.proceed();
+            });
+        });
+    }
+
+    private boolean allowsNotification(StatusBarNotification notification, SharedPreferences prefs) {
+        if (notification == null) return true;
+        String pkg = notification.getPackageName();
+        String key = notificationKey(pkg);
+        if (key != null && Config.categoryOf(key).enabled(prefs) && !prefs.getBoolean(key, true)) return false;
+        return true;
+    }
+
+    private static String notificationKey(String pkg) {
+        return switch (pkg) {
+            case Config.CLOCK -> Config.CLOCK_MIRROR;
+            case "com.android.mms", "com.google.android.apps.messaging" -> Config.MSG;
+            case "com.android.calendar", "com.xiaomi.calendar", "com.google.android.calendar" -> Config.CALENDAR;
+            case "com.miui.notes" -> Config.NOTES;
+            default -> null;
+        };
+    }
+
+    void keepPreferenceListener(SharedPreferences prefs, SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        listeners.add(listener);
+        prefs.registerOnSharedPreferenceChangeListener(listener);
+    }
+
+    private void installFeature(String name, Checked action) {
+        try {
+            action.run();
+            log(Log.INFO, TAG, processName + ": " + name + " installed");
+        } catch (Exception | LinkageError e) {
+            log(Log.WARN, TAG, processName + ": " + name + " unavailable (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    static void safely(String name, Checked action) {
+        try { action.run(); }
+        catch (Exception | LinkageError e) { Log.w(TAG, name, e); }
+    }
+
+    interface Checked { void run() throws Exception; }
+}
