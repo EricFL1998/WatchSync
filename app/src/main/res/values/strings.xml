@@ -210,6 +210,7 @@
     <string name="camera_stage_preview">Watch reported mirroring success</string>
     <string name="camera_stage_shutter">Shutter request</string>
     <string name="samsung_health_tweaks">Samsung Health tweaks</string>
+    <string name="samsung_health_tweaks_summary">SHM Unlocker, developer mode, region spoofing, and Health Service bridge.</string>
     <string name="shealth_tweak_build">Requires Samsung Health with the original Samsung signature.</string>
     <string name="shealth_dev_mode">Developer mode</string>
     <string name="shealth_dev_mode_summary">Unlock all FeatureList debug options and bypass developer key verification. Open SetFeatures under Samsung Health → Settings → About.</string>
@@ -218,6 +219,8 @@
     <string name="shealth_region_summary">Spoof Samsung Health region, locale, SIM/network, and Samsung Account country codes to lift regional limits.</string>
     <string name="shealth_region_country">Account region</string>
     <string name="shealth_region_saved">Region saved. Restart Samsung Health to apply.</string>
+    <string name="shealth_bridge">Health Service bridge (SH Bridge)</string>
+    <string name="shealth_bridge_summary">Allow China Health Service (WeChat Sports, meal scan, and legacy Health SDK partners) on international Samsung Health 7.x. Releases Health SDK policy and consent checks for all partner apps.</string>
     <string name="shealth_restart_apply">Apply and restart Samsung Health</string>
     <string name="shealth_restarting">Restarting Samsung Health…</string>
     <string name="shealth_restart_summary">Force-stop and relaunch Samsung Health so tweak changes take effect.</string>

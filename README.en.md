@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.10. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.11. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -137,12 +137,13 @@ On the third tab, select **Phone security → Open Extend Unlock**. Watch Sync o
 
 ## Samsung Health tweaks
 
-**Health → Samsung Health tweaks** contains **SHM Unlocker** alongside the full set of SHealth Tweak controls (**Developer mode**, **Region spoofing**, and **Apply and restart Samsung Health**). Select Samsung Health (`com.sec.android.app.shealth`, original Samsung signature; Global 7.x supported) in LSPosed, enable the tweaks you want, and restart Samsung Health:
+**Health → Samsung Health tweaks** (collapsed by default; tap to expand) contains **SHM Unlocker**, the full set of SHealth Tweak controls (**Developer mode**, **Region spoofing**), **Health Service bridge (SH Bridge)**, and **Apply and restart Samsung Health**. Select Samsung Health (`com.sec.android.app.shealth`, original Samsung signature; Global 7.x supported) in LSPosed, enable the tweaks you want, and restart Samsung Health:
 
 - **Developer mode**: unlocks all `FeatureList` debug switches, bypasses `FeatureSettingOn` / `CscManagerOn` and developer-key verification, and exposes **SetFeatures** under Samsung Health → Settings → About.
 - **Region spoofing**: overrides CSC, MCC, Samsung Account 2/3-letter country codes, `Locale`, `TelephonyManager`, region-gating checks, and China consent checks, and writes `final_feature_list_pref` across all 12 supported regions.
+- **Health Service bridge (SH Bridge)**: releases Health SDK partner signature, policy, and consent checks (`SdkPolicyManager` and `AbstractUserPermissionManager`) so China Health Service (`com.samsung.android.swsportplugin`, including WeChat Sports sync and meal scan writes) works again on international Samsung Health 7.x. Note that when enabled, this applies to all partner apps using that Health SDK path.
 
-The adaptation uses [SHealth Tweak 2.0.0](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) under the MIT license. The original license is bundled with the source and APK.
+The adaptations use [SHealth Tweak 2.0.0](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) and [SH Bridge 2.0.0](https://github.com/LJLlw/SH-Bridge/tree/e79fd4df1ac410d3ee842c7963a225b546a2623f) under the MIT license. The original licenses are bundled with the source and APK.
 
 ## Pairing health check
 

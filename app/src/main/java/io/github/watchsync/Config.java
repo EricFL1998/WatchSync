@@ -57,6 +57,7 @@ final class Config {
     static final String SHEALTH_DEV_MODE = "shealth_dev_mode";
     static final String SHEALTH_REGION = "shealth_region";
     static final String SHEALTH_COUNTRY = "shealth_country";
+    static final String SHEALTH_BRIDGE = "shealth_bridge";
     static final String CAMERA_OPEN = "camera_open";
     static final String CAMERA_PREVIEW = "camera_preview";
     static final String EXTEND_UNLOCK = "extend_unlock";

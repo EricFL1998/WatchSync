@@ -665,7 +665,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     item("samsung_health_tweaks") {
-                        SettingsGroup(getString(R.string.samsung_health_tweaks)) {
+                        ExpandableGroup(
+                            R.string.samsung_health_tweaks,
+                            getString(R.string.samsung_health_tweaks_summary),
+                            expanded,
+                            ::toggleCategory,
+                        ) {
                             ArrowPreference(
                                 title = getString(R.string.samsung_health_app),
                                 summary = samsungHealth?.versionName ?: getString(R.string.package_missing),
@@ -712,6 +717,9 @@ class MainActivity : ComponentActivity() {
                                     if (saved) revision++
                                 },
                             )
+                            Feature(preferences, Config.SHEALTH_BRIDGE, getString(R.string.shealth_bridge),
+                                if (shealthReady) getString(R.string.shealth_bridge_summary) else shealthUnavailableSummary,
+                                available = shealthReady)
                             var restartingSHealth by remember { mutableStateOf(false) }
                             ArrowPreference(
                                 title = getString(if (restartingSHealth) R.string.shealth_restarting else R.string.shealth_restart_apply),
