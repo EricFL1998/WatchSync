@@ -7,12 +7,16 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class SyncAppTrustTest {
-    @Test public void routinesHostStatusDistinguishesMissingUnreadableAndReSignedPackages() {
+    @Test public void routinesHostStatusDistinguishesMissingUnreadableTransportAndReSignedPackages() {
         String watchSyncDebugSigner = "b84531f8dc2246335329e64946d7ce996201fc02bce482b4ef3c32f0951d4b1c";
         assertEquals(Config.RoutinesHostStatus.ABSENT, Config.routinesHostStatus(null));
         assertEquals(Config.RoutinesHostStatus.UNVERIFIED, Config.routinesHostStatus(""));
         assertEquals(Config.RoutinesHostStatus.SIGNATURE_MISMATCH, Config.routinesHostStatus(watchSyncDebugSigner));
         assertEquals(Config.RoutinesHostStatus.SAMSUNG_SIGNED, Config.routinesHostStatus(Config.SAMSUNG_SIGNER));
+        assertEquals(Config.RoutinesHostStatus.TRANSPORT_READY,
+            Config.routinesHostStatus(watchSyncDebugSigner, watchSyncDebugSigner, true));
+        assertEquals(Config.RoutinesHostStatus.SIGNATURE_MISMATCH,
+            Config.routinesHostStatus(watchSyncDebugSigner, watchSyncDebugSigner, false));
     }
 
     @Test public void acceptsOriginalSyncApps() {

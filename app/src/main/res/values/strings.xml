@@ -129,7 +129,8 @@
     <string name="hypermodes_sleep">Sleep mode</string>
     <string name="hypermodes_sleep_summary">Sync sleep mode between HyperModes and your Galaxy Watch. For watch controls, enable the HyperModes scope in LSPosed and open HyperModes.</string>
     <string name="hypermodes_modes">Sync modes</string>
-    <string name="hypermodes_modes_unavailable">Custom modes require a native Samsung sync connection.</string>
+    <string name="hypermodes_modes_summary">Sync all HyperModes modes with the stock watch Modes and Routines app through the transport companion, with watch toggle control.</string>
+    <string name="hypermodes_modes_unavailable">Custom modes require the matching routines transport companion.</string>
     <string name="hypermodes_missing">Install HyperModes on your phone to enable this bridge.</string>
     <string name="hypermodes_waiting_source">Waiting for HyperModes configuration</string>
     <string name="hypermodes_waiting_watch">Waiting for the watch’s sleep mode connection</string>
@@ -137,10 +138,14 @@
     <string name="hypermodes_sent">Watch sleep state submitted</string>
     <string name="hypermodes_source_counts">%1$s · %2$s</string>
     <string name="hypermodes_automations">Sync automations</string>
-    <string name="hypermodes_automations_host_missing">Samsung Modes and Routines is missing from the phone.</string>
+    <string name="hypermodes_automations_summary">Sync manual HyperModes automations to the stock watch Modes and Routines app and run them from the watch.</string>
+    <string name="hypermodes_automations_host_missing">Install Samsung Modes and Routines or the matching routines transport companion.</string>
     <string name="hypermodes_automations_host_unverified">Couldn’t verify the phone app’s signing certificate.</string>
-    <string name="hypermodes_automations_signature_mismatch">The installed Modes and Routines app has a different signing certificate from Samsung’s.</string>
+    <string name="hypermodes_automations_signature_mismatch">The installed Modes and Routines app matches neither Samsung nor Watch Sync’s transport signing certificate.</string>
     <string name="hypermodes_automations_transport_unavailable">The Samsung-signed phone app is installed. Native automation sync is unavailable.</string>
+    <string name="hypermodes_transport_ready">Synced to watch via routines transport</string>
+    <string name="hypermodes_transport_waiting_watch">Waiting for watch link (ensure GMS is scoped in LSPosed)</string>
+    <string name="hypermodes_transport_host_unavailable">Matching routines transport app is not installed</string>
     <plurals name="hypermodes_mode_count">
         <item quantity="one">%d phone mode</item>
         <item quantity="other">%d phone modes</item>
@@ -223,6 +228,7 @@
     <string name="extend_unlock">Extend Unlock</string>
     <string name="extend_unlock_open">Open Extend Unlock</string>
     <string name="extend_unlock_summary">Open Android’s trusted-device enrollment. Have your phone PIN ready.</string>
+    <string name="extend_unlock_scope_required">Enable System UI in LSPosed and reboot to open Extend Unlock directly.</string>
     <string name="extend_unlock_unavailable">Opens Android security settings when this version hides the direct Extend Unlock entry.</string>
     <string name="extend_unlock_set_lock_summary">A screen lock is required.</string>
     <string name="extend_unlock_set_lock">Set a PIN, pattern, or password in Android security settings, then return here to set up Extend Unlock.</string>

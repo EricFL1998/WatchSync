@@ -129,7 +129,8 @@
     <string name="hypermodes_sleep">睡眠模式</string>
     <string name="hypermodes_sleep_summary">在 HyperModes 和 Galaxy Watch 之间同步睡眠模式。如需从手表控制手机，请在 LSPosed 勾选 HyperModes 作用域并打开 HyperModes。</string>
     <string name="hypermodes_modes">同步模式</string>
-    <string name="hypermodes_modes_unavailable">自定义模式需要接通三星原生同步。</string>
+    <string name="hypermodes_modes_summary">通过中转传输应用将 HyperModes 全部模式同步到手表原生「模式和日常程序」，并支持手表反向启停。</string>
+    <string name="hypermodes_modes_unavailable">自定义模式需要安装配套的中转传输应用。</string>
     <string name="hypermodes_missing">在手机上安装 HyperModes 后可开启此功能。</string>
     <string name="hypermodes_waiting_source">等待 HyperModes 配置</string>
     <string name="hypermodes_waiting_watch">等待手表建立睡眠模式连接</string>
@@ -137,10 +138,14 @@
     <string name="hypermodes_sent">已提交手表睡眠状态</string>
     <string name="hypermodes_source_counts">%1$s · %2$s</string>
     <string name="hypermodes_automations">同步自动化</string>
-    <string name="hypermodes_automations_host_missing">手机未安装三星「模式和日常程序」。</string>
+    <string name="hypermodes_automations_summary">通过中转传输应用将手动自动化同步到手表原生「模式和日常程序」，支持在手表上触发运行。</string>
+    <string name="hypermodes_automations_host_missing">手机未安装三星「模式和日常程序」或配套中转传输应用。</string>
     <string name="hypermodes_automations_host_unverified">无法确认手机端应用的签名证书。</string>
-    <string name="hypermodes_automations_signature_mismatch">手机端「模式和日常程序」的签名与三星原版不匹配。</string>
+    <string name="hypermodes_automations_signature_mismatch">手机端「模式和日常程序」的签名既非三星原版也非 Watch Sync 中转传输签名。</string>
     <string name="hypermodes_automations_transport_unavailable">已安装三星签名的手机端，原生自动化同步尚未接通。</string>
+    <string name="hypermodes_transport_ready">已通过中转传输同步至手表</string>
+    <string name="hypermodes_transport_waiting_watch">等待中转传输连接手表（请确认已在 LSPosed 勾选 GMS）</string>
+    <string name="hypermodes_transport_host_unavailable">未检测到配套的中转传输应用</string>
     <plurals name="hypermodes_mode_count">
         <item quantity="other">%d 个手机模式</item>
     </plurals>
@@ -221,6 +226,7 @@
     <string name="extend_unlock">延长解锁</string>
     <string name="extend_unlock_open">打开延长解锁</string>
     <string name="extend_unlock_summary">打开 Android 的可信设备设置。请准备好手机锁屏密码。</string>
+    <string name="extend_unlock_scope_required">请在 LSPosed 勾选系统界面（System UI）并重启手机，以直接打开延长解锁。</string>
     <string name="extend_unlock_unavailable">系统隐藏延长解锁直达入口时，将打开 Android 安全设置。</string>
     <string name="extend_unlock_set_lock_summary">需要先设置锁屏密码。</string>
     <string name="extend_unlock_set_lock">请在系统安全设置中设置 PIN 码、图案或密码，再返回此处配置延长解锁。</string>

@@ -26,6 +26,30 @@ internal object ExtendUnlockSettings {
         )
     }
 
+    fun hasGoogleEntry(context: Context): Boolean {
+        if (!hasGooglePlayServices(context)) return false
+        val component = ComponentName(GOOGLE_PLAY_SERVICES, GOOGLE_ENTRY)
+        val activity = try {
+            context.packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
+        } catch (_: PackageManager.NameNotFoundException) {
+            return false
+        } catch (_: SecurityException) {
+            return false
+        }
+        return activity.enabled && activity.applicationInfo.enabled
+    }
+
+    fun canOpenViaSystemUi(context: Context, systemUiScoped: Boolean): Boolean =
+        systemUiScoped && hasGoogleEntry(context)
+
+    fun openViaSystemUi(context: Context): Boolean = try {
+        val intent = Intent(ExtendUnlockHook.ACTION_WAKE_TRUST_AGENT).setPackage(Config.SYSTEM_UI)
+        context.sendBroadcast(intent)
+        true
+    } catch (_: SecurityException) {
+        false
+    }
+
     fun canOpenDirectly(context: Context): Boolean = directIntent(context) != null
 
     private fun directIntent(context: Context): Intent? {

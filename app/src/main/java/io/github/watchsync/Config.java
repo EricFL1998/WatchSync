@@ -18,6 +18,7 @@ final class Config {
     static final String SHM = "com.samsung.android.shealthmonitor";
     static final String SAMSUNG_HEALTH = "com.sec.android.app.shealth";
     static final String SAMSUNG_ROUTINES = "com.samsung.android.app.routines";
+    static final String SYSTEM_UI = "com.android.systemui";
     static final String XIAOMI_HEALTH = "com.mi.health";
     static final String XIAOMI_HEALTH_KIT = "com.xiaomi.healthkit";
     static final String SCALE_EXPORT = "xiaomi_scale_export";
@@ -35,6 +36,8 @@ final class Config {
     static final String BEDTIME = "bedtime";
     static final String SLEEP_SCHEDULE = "sleep_schedule";
     static final String HYPERMODES_SLEEP = "hypermodes_bedtime"; // Preserve the existing sleep bridge setting.
+    static final String HYPERMODES_MODES = "hypermodes_modes";
+    static final String HYPERMODES_AUTOMATIONS = "hypermodes_automations";
     static final String MSG = "messages";
     static final String SMS = "native_sms";
     static final String CALENDAR = "calendar";
@@ -87,7 +90,7 @@ final class Config {
             case ALARMS, RING, TIMERS, BEDTIME, WORLD, CLOCK_MIRROR -> SyncCategory.CLOCK;
             case SMS, MSG -> SyncCategory.MESSAGES;
             case EVENTS, EVENT_WRITES, CALENDAR, SHIFTS, SHIFT_ALERTS -> SyncCategory.CALENDAR;
-            case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP -> SyncCategory.MODES;
+            case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP, HYPERMODES_MODES, HYPERMODES_AUTOMATIONS -> SyncCategory.MODES;
             case NOTES, TODOS, TODO_WRITES -> SyncCategory.NOTIFICATIONS;
             case CAMERA_PREVIEW, CAMERA_OPEN, CAMERA_SHUTTER, CAMERA_PROBE -> SyncCategory.CAMERA;
             case RECORDINGS, WEATHER -> SyncCategory.SYSTEM_APPS;
@@ -96,13 +99,30 @@ final class Config {
     }
 
     enum RoutinesHostStatus {
-        ABSENT, UNVERIFIED, SIGNATURE_MISMATCH, SAMSUNG_SIGNED
+        ABSENT, UNVERIFIED, SIGNATURE_MISMATCH, SAMSUNG_SIGNED, TRANSPORT_READY
     }
 
     static RoutinesHostStatus routinesHostStatus(String signer) {
+        return routinesHostStatus(signer, null, false);
+    }
+
+    static RoutinesHostStatus routinesHostStatus(String signer, String ownSigner, boolean hasTransportProvider) {
         if (signer == null) return RoutinesHostStatus.ABSENT;
         if (signer.isEmpty()) return RoutinesHostStatus.UNVERIFIED;
+        if (hasTransportProvider && ownSigner != null && !ownSigner.isEmpty() && ownSigner.equals(signer)) {
+            return RoutinesHostStatus.TRANSPORT_READY;
+        }
         return SAMSUNG_SIGNER.equals(signer) ? RoutinesHostStatus.SAMSUNG_SIGNED : RoutinesHostStatus.SIGNATURE_MISMATCH;
+    }
+
+    static RoutinesHostStatus routinesHostStatusOf(Context context) {
+        PackageInfo routines = info(context, SAMSUNG_ROUTINES);
+        if (routines == null) return RoutinesHostStatus.ABSENT;
+        String signer = fingerprint(routines);
+        String ownSigner = fingerprint(info(context, context.getPackageName()));
+        var provider = context.getPackageManager().resolveContentProvider(RoutinesTransportBridge.AUTHORITY, 0);
+        boolean hasTransport = provider != null && SAMSUNG_ROUTINES.equals(provider.packageName);
+        return routinesHostStatus(signer, ownSigner, hasTransport);
     }
 
     static boolean enabled(SharedPreferences options, String feature, boolean defaultValue) {

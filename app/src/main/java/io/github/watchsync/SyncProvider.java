@@ -5,6 +5,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Binder;
@@ -12,6 +13,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.SystemClock;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 
 public final class SyncProvider extends ContentProvider {
@@ -31,6 +33,7 @@ public final class SyncProvider extends ContentProvider {
     static final Uri RECORDING_EVENT = URI.buildUpon().appendPath("recording").build();
     static final int MAX_PAYLOAD = 160_000;
     private final ArrayList<Bundle> commands = new ArrayList<>();
+    private final ArrayDeque<Bundle> hyperModesCommands = new ArrayDeque<>();
     private Bundle hyperModesBedtimeCommand;
     private long lastHyperModesCommandAt;
     private long nextCommandId = 0;
@@ -43,6 +46,7 @@ public final class SyncProvider extends ContentProvider {
     private RecordingQueue recordings;
     private HealthExchange health;
     private ScaleExchange scales;
+    private RoutinesTransportBridge routinesBridge;
     private Context context;
 
     @Override public boolean onCreate() {
@@ -51,7 +55,43 @@ public final class SyncProvider extends ContentProvider {
         recordings = new RecordingQueue(context);
         health = new HealthExchange(state, () -> notifyAt(HEALTH_SOURCE_EVENT), () -> notifyAt(HEALTH_TARGET_EVENT));
         scales = new ScaleExchange(state, () -> notifyAt(SCALE_SOURCE_EVENT), () -> notifyAt(SCALE_TARGET_EVENT));
+        routinesBridge = new RoutinesTransportBridge(context, state, new RoutinesTransportBridge.CommandSink() {
+            @Override public void enqueueModeCommand(String modeId, boolean active, long issuedAt) {
+                enqueueHyperModesModeCommand(modeId, active, issuedAt);
+            }
+
+            @Override public void enqueueAutomationCommand(String automationId, long routineUuid, String nodeId, long issuedAt) {
+                enqueueHyperModesAutomationCommand(automationId, routineUuid, nodeId, issuedAt);
+            }
+        });
+        routinesBridge.start();
         return true;
+    }
+
+    private synchronized void enqueueHyperModesModeCommand(String modeId, boolean active, long issuedAt) {
+        if (modeId == null || modeId.isBlank()) return;
+        if (!HyperModesSource.freshWatchCommand(issuedAt, System.currentTimeMillis())) return;
+        while (hyperModesCommands.size() >= 16) hyperModesCommands.removeFirst();
+        Bundle cmd = new Bundle();
+        cmd.putString("action", "mode");
+        cmd.putString("mode_id", modeId);
+        cmd.putBoolean("active", active);
+        cmd.putLong("issued_at", issuedAt);
+        hyperModesCommands.addLast(cmd);
+        notifyAt(HYPERMODES_COMMAND_EVENT);
+    }
+
+    private synchronized void enqueueHyperModesAutomationCommand(String automationId, long routineUuid, String nodeId, long issuedAt) {
+        if (automationId == null || automationId.isBlank()) return;
+        while (hyperModesCommands.size() >= 16) hyperModesCommands.removeFirst();
+        Bundle cmd = new Bundle();
+        cmd.putString("action", "automation");
+        cmd.putString("automation_id", automationId);
+        cmd.putLong("routine_uuid", routineUuid);
+        cmd.putString("node_id", nodeId);
+        cmd.putLong("issued_at", issuedAt);
+        hyperModesCommands.addLast(cmd);
+        notifyAt(HYPERMODES_COMMAND_EVENT);
     }
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
@@ -118,6 +158,7 @@ public final class SyncProvider extends ContentProvider {
                     require(HyperModesSource.PACKAGE.equals(caller)
                         && Config.trustedForSync(info, HyperModesSource.PACKAGE));
                     notifyAt(HYPERMODES_EVENT);
+                    if (routinesBridge != null) routinesBridge.scheduleSync(false);
                 }
                 case "hypermodes_queue_bedtime" -> {
                     require(plugin);
@@ -137,6 +178,35 @@ public final class SyncProvider extends ContentProvider {
                     Bundle result = hyperModesBedtimeCommand;
                     hyperModesBedtimeCommand = null;
                     return result == null ? Bundle.EMPTY : result;
+                }
+                case "hypermodes_take_command" -> {
+                    require(HyperModesSource.PACKAGE.equals(caller)
+                        && Config.trustedForSync(info, HyperModesSource.PACKAGE));
+                    Bundle result = hyperModesCommands.pollFirst();
+                    return result == null ? Bundle.EMPTY : result;
+                }
+                case "hypermodes_automation_result" -> {
+                    require(HyperModesSource.PACKAGE.equals(caller)
+                        && Config.trustedForSync(info, HyperModesSource.PACKAGE));
+                    if (extras != null && routinesBridge != null) {
+                        routinesBridge.sendExecutionStatus(
+                            extras.getString("node_id"),
+                            extras.getLong("routine_uuid"),
+                            extras.getInt("execution_status", -2)
+                        );
+                    }
+                }
+                case "routines_sync" -> {
+                    require(own);
+                    if (routinesBridge != null) {
+                        routinesBridge.scheduleSync(extras != null && extras.getBoolean("force", false));
+                    }
+                }
+                case "routines_transport_event" -> {
+                    boolean routinesTransport = Config.SAMSUNG_ROUTINES.equals(caller)
+                        && context.getPackageManager().checkSignatures(Process.myUid(), uid) == PackageManager.SIGNATURE_MATCH;
+                    require(own || routinesTransport);
+                    if (routinesBridge != null) routinesBridge.onInboundEvent(arg, extras);
                 }
                 case "queue" -> {
                     require(plugin);
@@ -321,6 +391,7 @@ public final class SyncProvider extends ContentProvider {
                     notifyAt(COMMAND_EVENT);
                     notifyAt(PHONE_EVENT);
                     notifyAt(TODO_EVENT);
+                    if (routinesBridge != null) routinesBridge.scheduleSync(false);
                 }
                 default -> throw new IllegalArgumentException("Unknown bridge call");
             }

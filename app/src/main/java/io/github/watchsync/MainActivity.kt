@@ -137,10 +137,8 @@ class MainActivity : ComponentActivity() {
         val xiaomiHealth = remember(revision) { Config.info(this, Config.XIAOMI_HEALTH) }
         val samsungHealth = remember(revision) { Config.info(this, Config.SAMSUNG_HEALTH) }
         val hyperModesInstalled = remember(revision) { Config.info(this, HyperModesSource.PACKAGE) != null }
-        val routinesHostStatus = remember(revision) {
-            val routines = Config.info(this, Config.SAMSUNG_ROUTINES)
-            Config.routinesHostStatus(routines?.let(Config::fingerprint))
-        }
+        val routinesHostStatus = remember(revision) { Config.routinesHostStatusOf(this) }
+        val routinesTransportReady = routinesHostStatus == Config.RoutinesHostStatus.TRANSPORT_READY
         val stockClock = remember(revision) { Config.info(this, Config.SAMSUNG_CLOCK) }
         val hasPolicy = remember(revision) { PhoneDnd.read(this).getBoolean("access") }
         val hasXiaomiSms = remember(revision) {
@@ -176,18 +174,22 @@ class MainActivity : ComponentActivity() {
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
         val hyperModesSleepEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_SLEEP, false) } == true
+        val hyperModesModesEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_MODES, false) } == true
+        val hyperModesAutomationsEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_AUTOMATIONS, false) } == true
         var runtime by remember { mutableStateOf(RuntimeStatus()) }
 
         LaunchedEffect(binding, readSettings) {
             if (preferences != null) {
                 updateWatchDndPermission(preferences)
                 updateWeatherPermission(preferences)
+                updateRoutinesTransportPermissions(preferences, force = false)
                 configureHealthData(preferences.getBoolean(Config.XIAOMI_HEALTH_DATA, false)
                     && xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
                 configureScaleExport(preferences, xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
             }
             while (true) {
-                val hyperModes = if (hyperModesSleepEnabled && hyperModesInstalled) withContext(Dispatchers.IO) {
+                val hyperModes = if ((hyperModesSleepEnabled || hyperModesModesEnabled || hyperModesAutomationsEnabled)
+                        && hyperModesInstalled) withContext(Dispatchers.IO) {
                     HyperModesSource.read(this@MainActivity, true)
                 } else null
                 runtime = RuntimeStatus(
@@ -208,6 +210,7 @@ class MainActivity : ComponentActivity() {
                         ?.getBoolean("ready") == true }.getOrDefault(false),
                     hyperModes,
                     local.getString("status_hypermodes", null),
+                    local.getString(RoutinesTransportBridge.STATUS_KEY, null),
                 )
                 delay(1500)
             }
@@ -431,25 +434,59 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             }
-                            SwitchPreference(
-                                title = getString(R.string.hypermodes_modes),
-                                summary = getString(R.string.hypermodes_modes_unavailable),
-                                checked = false,
-                                enabled = false,
-                                onCheckedChange = {},
-                            )
-                            SwitchPreference(
-                                title = getString(R.string.hypermodes_automations),
-                                summary = getString(when (routinesHostStatus) {
-                                    Config.RoutinesHostStatus.ABSENT -> R.string.hypermodes_automations_host_missing
-                                    Config.RoutinesHostStatus.UNVERIFIED -> R.string.hypermodes_automations_host_unverified
-                                    Config.RoutinesHostStatus.SIGNATURE_MISMATCH -> R.string.hypermodes_automations_signature_mismatch
-                                    Config.RoutinesHostStatus.SAMSUNG_SIGNED -> R.string.hypermodes_automations_transport_unavailable
+                            Feature(
+                                preferences,
+                                Config.HYPERMODES_MODES,
+                                getString(R.string.hypermodes_modes),
+                                getString(when {
+                                    !hyperModesInstalled -> R.string.hypermodes_missing
+                                    routinesTransportReady -> R.string.hypermodes_modes_summary
+                                    routinesHostStatus == Config.RoutinesHostStatus.ABSENT -> R.string.hypermodes_automations_host_missing
+                                    routinesHostStatus == Config.RoutinesHostStatus.UNVERIFIED -> R.string.hypermodes_automations_host_unverified
+                                    routinesHostStatus == Config.RoutinesHostStatus.SIGNATURE_MISMATCH -> R.string.hypermodes_automations_signature_mismatch
+                                    else -> R.string.hypermodes_modes_unavailable
                                 }),
-                                checked = false,
-                                enabled = false,
-                                onCheckedChange = {},
+                                available = hyperModesInstalled && routinesTransportReady,
                             )
+                            Feature(
+                                preferences,
+                                Config.HYPERMODES_AUTOMATIONS,
+                                getString(R.string.hypermodes_automations),
+                                getString(when {
+                                    !hyperModesInstalled -> R.string.hypermodes_missing
+                                    routinesTransportReady -> R.string.hypermodes_automations_summary
+                                    routinesHostStatus == Config.RoutinesHostStatus.ABSENT -> R.string.hypermodes_automations_host_missing
+                                    routinesHostStatus == Config.RoutinesHostStatus.UNVERIFIED -> R.string.hypermodes_automations_host_unverified
+                                    routinesHostStatus == Config.RoutinesHostStatus.SIGNATURE_MISMATCH -> R.string.hypermodes_automations_signature_mismatch
+                                    else -> R.string.hypermodes_automations_transport_unavailable
+                                }),
+                                available = hyperModesInstalled && routinesTransportReady,
+                            )
+                            if (hyperModesModesEnabled || hyperModesAutomationsEnabled) {
+                                val snapshot = runtime.hyperModes
+                                BasicComponent(
+                                    title = getString(when {
+                                        !routinesTransportReady || runtime.routinesTransportStatus == "host_unavailable" ->
+                                            R.string.hypermodes_transport_host_unavailable
+                                        snapshot == null || runtime.routinesTransportStatus == "waiting_source" ->
+                                            R.string.hypermodes_waiting_source
+                                        runtime.routinesTransportStatus == "ready" ->
+                                            R.string.hypermodes_transport_ready
+                                        else -> R.string.hypermodes_transport_waiting_watch
+                                    }),
+                                    summary = snapshot?.let {
+                                        val modes = resources.getQuantityString(
+                                            R.plurals.hypermodes_mode_count, it.modeCount(), it.modeCount(),
+                                        )
+                                        if (it.enabledRoutines() < 0) modes else {
+                                            val routines = resources.getQuantityString(
+                                                R.plurals.hypermodes_routine_count, it.enabledRoutines(), it.enabledRoutines(),
+                                            )
+                                            getString(R.string.hypermodes_source_counts, modes, routines)
+                                        }
+                                    },
+                                )
+                            }
                             Feature(preferences, Config.SLEEP_SCHEDULE, getString(R.string.sleep_schedule),
                                 getString(R.string.sleep_schedule_summary),
                                 available = watchScoped && clockScoped && supported && clockSupported)
@@ -674,7 +711,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     item("extend_unlock") {
-                        ExtendUnlockGroup()
+                        ExtendUnlockGroup(binding)
                     }
                 }
             }
@@ -839,9 +876,15 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ExtendUnlockGroup() {
+    private fun ExtendUnlockGroup(binding: FrameworkConnection.Binding?) {
+        val systemUiScoped = binding?.scope?.contains(Config.SYSTEM_UI) == true
+        val viaSystemUi = remember(revision, systemUiScoped) {
+            ExtendUnlockSettings.canOpenViaSystemUi(this, systemUiScoped)
+        }
         val direct = remember(revision) { ExtendUnlockSettings.canOpenDirectly(this) }
-        val needsScreenLock = remember(revision) { direct && !ExtendUnlockSettings.screenLockSet(this) }
+        val hasEntry = remember(revision) { ExtendUnlockSettings.hasGoogleEntry(this) }
+        val canOpen = viaSystemUi || direct
+        val needsScreenLock = remember(revision, canOpen) { canOpen && !ExtendUnlockSettings.screenLockSet(this) }
         var showHelp by rememberSaveable { mutableStateOf(false) }
         var lockSettingsFailed by rememberSaveable { mutableStateOf(false) }
         val offerScreenLock = needsScreenLock && !lockSettingsFailed
@@ -849,13 +892,17 @@ class MainActivity : ComponentActivity() {
             ArrowPreference(
                 title = getString(R.string.extend_unlock_open),
                 summary = getString(when {
-                    !direct -> R.string.extend_unlock_unavailable
                     needsScreenLock -> R.string.extend_unlock_set_lock_summary
-                    else -> R.string.extend_unlock_summary
+                    canOpen -> R.string.extend_unlock_summary
+                    hasEntry && !systemUiScoped -> R.string.extend_unlock_scope_required
+                    else -> R.string.extend_unlock_unavailable
                 }),
                 onClick = {
-                    val opened = if (needsScreenLock) false else
-                        ExtendUnlockSettings.openDirectly(this) || ExtendUnlockSettings.openSecuritySettings(this)
+                    val opened = if (needsScreenLock) false else {
+                        (viaSystemUi && ExtendUnlockSettings.openViaSystemUi(this))
+                            || ExtendUnlockSettings.openDirectly(this)
+                            || ExtendUnlockSettings.openSecuritySettings(this)
+                    }
                     if (!opened) {
                         lockSettingsFailed = false
                         showHelp = true
@@ -1195,6 +1242,9 @@ class MainActivity : ComponentActivity() {
         if (key == Config.DND || key == Config.SyncCategory.MODES.key) {
             updateWatchDndPermission(preferences)
         }
+        if (key == Config.HYPERMODES_MODES || key == Config.HYPERMODES_AUTOMATIONS || key == Config.SyncCategory.MODES.key) {
+            updateRoutinesTransportPermissions(preferences, force = value)
+        }
         if (key == Config.WEATHER || key == Config.SyncCategory.SYSTEM_APPS.key) {
             local.edit().remove("status_weather").remove("status_time_weather").apply()
             updateWeatherPermission(preferences)
@@ -1215,6 +1265,23 @@ class MainActivity : ComponentActivity() {
         val allowed = Config.enabled(preferences, Config.WEATHER, false)
         if (local.getBoolean("allow_weather", false) != allowed) {
             local.edit().putBoolean("allow_weather", allowed).apply()
+        }
+    }
+
+    private fun updateRoutinesTransportPermissions(preferences: SharedPreferences, force: Boolean) {
+        val allowModes = Config.enabled(preferences, Config.HYPERMODES_MODES, false)
+        val allowAutomations = Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false)
+        val changed = local.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false) != allowModes
+            || local.getBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, false) != allowAutomations
+        if (changed) {
+            local.edit()
+                .putBoolean(RoutinesTransportBridge.ALLOW_MODES, allowModes)
+                .putBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, allowAutomations)
+                .apply()
+        }
+        if (changed || force) {
+            val extras = android.os.Bundle().apply { putBoolean("force", force) }
+            runCatching { SyncProvider.call(this, "routines_sync", null, extras) }
         }
     }
 
@@ -1277,6 +1344,7 @@ class MainActivity : ComponentActivity() {
         val todosReady: Boolean = false,
         val hyperModes: HyperModesSource.Snapshot? = null,
         val hyperModesStatus: String? = null,
+        val routinesTransportStatus: String? = null,
     )
 }
 

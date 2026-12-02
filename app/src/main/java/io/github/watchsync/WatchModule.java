@@ -30,6 +30,10 @@ public final class WatchModule extends XposedModule {
         if (!param.isFirstPackage()) return;
         String pkg = param.getPackageName();
         ClassLoader loader = param.getClassLoader();
+        if (Config.SYSTEM_UI.equals(pkg)) {
+            ExtendUnlockHook.install(this, loader, processName);
+            return;
+        }
         SharedPreferences prefs;
         try {
             prefs = getRemotePreferences(Config.PREFS);
