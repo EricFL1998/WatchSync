@@ -24,9 +24,30 @@ final class MessagesBridge {
         Method sendDefaults = Reflect.method(type, "sendDefaultSmsApplicationToAll");
         Method instance = Reflect.method(type, "getInstance", Context.class);
         module.hook(Reflect.method(type, "isDefaultSmsApp")).intercept(chain -> {
-            if (Config.enabled(prefs, Config.SMS, false) && canUseStockSms(context)) return true;
+            if (nativeReady(context, prefs)) return true;
             return chain.proceed();
         });
+        // The sync gate also asks isSecDevice, but that flag changes SMS columns and send paths.
+        // Open only this call, and keep every SMS query on the stock four columns Xiaomi actually has.
+        Class<?> sync = Reflect.type(loader,
+            "com.samsung.android.companionapps.message.sync.TelephonySyncHandler");
+        module.hook(Reflect.method(sync, "post", android.content.Intent.class)).intercept(chain -> {
+            if (!nativeReady(context, prefs)) return chain.proceed();
+            Class<?> device = Reflect.type(loader,
+                "com.samsung.android.companionapps.message.common.util.PhoneDeviceConfig");
+            var field = Reflect.field(device, "sIsSecDevice");
+            boolean previous = field.getBoolean(null);
+            field.setBoolean(null, true);
+            try {
+                return chain.proceed();
+            } finally {
+                field.setBoolean(null, previous);
+            }
+        });
+        Class<?> sms = Reflect.type(loader,
+            "com.samsung.android.companionapps.message.dbutil.telephony.TelephonyDbSms");
+        module.hook(Reflect.method(sms, "getSmsProjection")).intercept(chain ->
+            nativeReady(context, prefs) ? NativeAlertPolicy.smsColumns() : chain.proceed());
         var handler = new Handler(Looper.getMainLooper());
         var refresh = (Runnable) () -> WatchModule.safely("refresh watch SMS capability",
             () -> sendDefaults.invoke(instance.invoke(null, context)));
@@ -64,6 +85,10 @@ final class MessagesBridge {
         } catch (ReflectiveOperationException e) {
             Log.w("WatchSync", "Xiaomi message handoff unavailable", e);
         }
+    }
+
+    private static boolean nativeReady(Context context, SharedPreferences prefs) {
+        return Config.enabled(prefs, Config.SMS, false) && canUseStockSms(context);
     }
 
     static boolean canUseStockSms(Context context) {

@@ -352,8 +352,33 @@ final class NotesTodos {
             long due = saved.getLong("due");
             cancelAlarm.invoke(null, app, id);
             if (TodoPolicy.scheduleAlarm(saved.getBoolean("deleted"), saved.getBoolean("complete"),
-                    due, System.currentTimeMillis())) scheduleAlarm.invoke(null, app, id, due);
+                    due, System.currentTimeMillis())) {
+                scheduleAlarm.invoke(null, app, id, due);
+                announceDue(saved);
+            }
         });
+    }
+
+    private void announceDue(Bundle saved) {
+        // Notes already owns the exact alarm. The plug-in only needs to hear it when that alarm fires,
+        // which is the same moment the Notes provider row is touched and this observer runs.
+        var decision = NativeAlertPolicy.todoAlert(saved.getString("key"), saved.getString("text"),
+            saved.getLong("due"), saved.getBoolean("complete"), saved.getBoolean("deleted"),
+            true, System.currentTimeMillis());
+        if (decision == null) return;
+        app.sendBroadcast(new android.content.Intent(decision.action())
+            .setPackage(decision.targetPackage())
+            .putExtra("subject", decision.subject())
+            .putExtra("_id", 0)
+            .putExtra("uuid", decision.uuid())
+            .putExtra("event_status", decision.eventStatus())
+            .putExtra("repeat_type", 0)
+            .putExtra("event_type", 0)
+            .putExtra("alert_type", -1)
+            .putExtra("title", decision.title())
+            .putExtra("notification_body", decision.title())
+            .putExtra("notification_time", decision.notificationTime())
+            .putExtra("snooze_time", 0L));
     }
 
     private Bundle read(long id) {

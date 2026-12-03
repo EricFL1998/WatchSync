@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.20. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.21. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -29,14 +29,14 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | World clocks | Sends matched cities from Xiaomi Clock. The mapping covers 210 city IDs. Existing watch cities are preserved. |
 | Do Not Disturb | Exchanges on and off state with the watch. When the watch supplies an end time, the module schedules expiry for its own phone DND rule. Grant DND access from the app. |
 | Sleep mode | Enable Sleep mode under Sync → Modes. When HyperModes is installed, Watch Sync syncs live sleep mode state bidirectionally with the watch through the Samsung plugin’s native sleep settings channel; when HyperModes is not installed, it automatically falls back to sending Xiaomi Clock’s weekly bedtime schedule to the watch (edit on the phone). |
-| Native SMS (experimental) | Lets the Samsung plugin advertise standard SMS support with Xiaomi Messages as the default and automatically deduplicates mirrored Xiaomi Messages notifications while active. The plugin must already have Android's SMS permissions. Samsung RCS, MMS behavior, and history backfill require further validation. |
-| Events & reminders | Uses the native Samsung Calendar transport with Android Calendar Provider and the plugin’s Calendar permission, automatically deduplicating mirrored calendar notifications while active. The plugin includes event reminder offsets and recurring-event information. |
+| Native SMS (experimental) | Opens the Samsung sync gate only while a sync runs, keeps SMS queries on the four columns Xiaomi's provider has, and lets the watch Messages app alert. Mirrored Xiaomi Messages notifications are deduplicated while active. The plugin must already have Android's SMS permissions. Samsung RCS, MMS behavior, and history backfill require further validation. |
+| Events & reminders | Uses the native Samsung Calendar transport with Android Calendar Provider and the plugin’s Calendar permission. While active, Xiaomi Calendar's due-event broadcast is forwarded so the watch Calendar app alerts, and mirrored calendar notifications are deduplicated. The plugin includes event reminder offsets and recurring-event information. |
 | Xiaomi work shifts | Projects the next 90 days of scheduled work shifts into a separate read-only calendar that the Galaxy Watch plugin can read. The shift cycle is edited in Xiaomi Calendar. |
 | Shift reminders | An independent switch that uses the time already set in Xiaomi Calendar when its own shift reminders are active. |
 | Watch event edits | Controls whether compatible event changes arriving through the Samsung Calendar transport can write back to the phone calendar. Legacy recurring events stay read-only. |
 | Mirrored event alerts | Controls whether Galaxy Wearable forwards calendar notifications when native watch calendar sync is inactive; automatically deduplicated while Events & reminders is active with Calendar permission. |
 | Messages, Notes & tasks | Controls alerts on Samsung's existing notification bridge. Enable the source apps in Galaxy Wearable's notification settings. Mirrored Xiaomi Messages and to-do reminders are automatically deduplicated while native SMS or To-dos sync is active (regular note reminders stay mirrored). |
-| To-dos | Experimental sync from Xiaomi Notes to the stock watch Reminder app, with automatic deduplication of Xiaomi Notes to-do reminder notifications. |
+| To-dos | Experimental sync from Xiaomi Notes to the stock watch Reminder app. Within about 90 seconds of the due time the watch Reminder app alerts itself, and Xiaomi Notes to-do reminder notifications are deduplicated. |
 | Allow watch to-dos to change Notes | Separate opt-in for creating, editing, completing and deleting linked simple to-dos. |
 | Import watch recordings | Uses Xiaomi Recorder’s library after the Samsung plugin finishes a stock watch recording transfer. |
 | SHM compatibility | Ports the app-scoped behavior of the supplied SHM Unlocker 1.1.0 to API 102. Use original Samsung-signed apps. Enable their scopes and restart them after changes. Use one SHM module at a time. |

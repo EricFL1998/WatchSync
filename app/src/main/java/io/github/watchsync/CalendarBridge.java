@@ -55,6 +55,24 @@ final class CalendarBridge {
             && Config.enabled(options, Config.EVENT_WRITES, true)
             && context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
                 ? chain.proceed() : false);
+        // Xiaomi Calendar fires this when an event is due. The plug-in already turns it into
+        // the watch calendar's own /c_calendar/perform_alarm, so forward it instead of mirroring.
+        Class<?> handler = Reflect.type(loader, BASE + "CalendarIntentHandler");
+        var handle = Reflect.method(handler, "handleIntent", android.content.Context.class, android.content.Intent.class);
+        var instance = Reflect.field(handler, "INSTANCE").get(null);
+        context.registerReceiver(new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context received, android.content.Intent intent) {
+                var decision = NativeAlertPolicy.calendarAlert(intent == null ? null : intent.getAction(),
+                    intent == null ? 0 : intent.getLongExtra("eventid", 0),
+                    intent == null ? 0 : intent.getIntExtra("notificationid", 0),
+                    intent != null && intent.getBooleanExtra("isEventAlert", true),
+                    eventsEnabled(options),
+                    context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED);
+                if (decision == null) return;
+                WatchModule.safely("forward calendar alert to watch", () ->
+                    handle.invoke(instance, context, new android.content.Intent(intent).setPackage(decision.targetPackage())));
+            }
+        }, new android.content.IntentFilter(NativeAlertPolicy.CALENDAR_ALERT), android.content.Context.RECEIVER_EXPORTED);
 
         var main = new Handler(Looper.getMainLooper());
         Runnable refresh = () -> {
