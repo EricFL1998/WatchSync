@@ -222,6 +222,10 @@
     <string name="shealth_china_map_build">当前安装的三星健康未内置高德地图 SDK，需要三星健康国行版（如 7.1.4.004）。</string>
     <string name="shealth_bridge">健康服务桥接（SH Bridge）</string>
     <string name="shealth_bridge_summary">同时放行新版 Health SDK 与旧版 HealthDataStore/PHD SDK 策略校验，让国行「健康服务 3.x」（微信运动同步、欧姆龙设备等）在国际版及跨区伪装后的国行版三星健康 7.x 上正常连接。</string>
+    <string name="health_service_compat">健康服务 3.0.01+ 兼容（AI 餐食扫描仪）</string>
+    <string name="health_service_compat_summary">在非三星手机上绕过国行「健康服务 3.0.01+」启动时的 One UI SemFloatingFeature 闪退，开启豆果 AI 餐食拍照识图，并在缺少系统三星账号时提供本地登录态回退。</string>
+    <string name="health_service_compat_build">需要安装三星原厂签名的国行「健康服务」（com.samsung.android.swsportplugin）。</string>
+    <string name="health_service_compat_scope">请在 LSPosed 作用域中勾选「健康服务」（com.samsung.android.swsportplugin）后重新打开。</string>
     <string name="shealth_restart_apply">应用并重启三星健康</string>
     <string name="shealth_restarting">正在重启三星健康…</string>
     <string name="shealth_restart_summary">强停并重新打开三星健康，使上述增强开关立即生效。</string>

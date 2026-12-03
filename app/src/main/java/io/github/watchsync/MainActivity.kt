@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
         val health = remember(revision) { Config.info(this, Config.SHM) }
         val xiaomiHealth = remember(revision) { Config.info(this, Config.XIAOMI_HEALTH) }
         val samsungHealth = remember(revision) { Config.info(this, Config.SAMSUNG_HEALTH) }
+        val healthService = remember(revision) { Config.info(this, Config.HEALTH_SERVICE) }
         val hyperModesInstalled = remember(revision) { Config.info(this, HyperModesSource.PACKAGE) != null }
         val routinesHostStatus = remember(revision) { Config.routinesHostStatusOf(this) }
         val routinesTransportReady = routinesHostStatus == Config.RoutinesHostStatus.TRANSPORT_READY
@@ -170,6 +171,8 @@ class MainActivity : ComponentActivity() {
         val xiaomiHealthReady = hasXiaomiHealthScope && Config.trustedForSync(xiaomiHealth, Config.XIAOMI_HEALTH)
         val samsungHealthScoped = binding?.scope?.contains(Config.SAMSUNG_HEALTH) == true
         val samsungHealthDataSupported = Config.trustedForSync(samsungHealth, Config.SAMSUNG_HEALTH)
+        val healthServiceScoped = binding?.scope?.contains(Config.HEALTH_SERVICE) == true
+        val healthServiceSupported = Config.trustedForSync(healthService, Config.HEALTH_SERVICE)
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
         val hyperModesSleepEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_SLEEP, false) } == true
@@ -732,6 +735,14 @@ class MainActivity : ComponentActivity() {
                             Feature(preferences, Config.SHEALTH_BRIDGE, getString(R.string.shealth_bridge),
                                 if (shealthReady) getString(R.string.shealth_bridge_summary) else shealthUnavailableSummary,
                                 available = shealthReady)
+                            val healthServiceReady = healthServiceSupported && healthServiceScoped
+                            val healthServiceSummary = when {
+                                !healthServiceSupported -> getString(R.string.health_service_compat_build)
+                                !healthServiceScoped -> getString(R.string.health_service_compat_scope)
+                                else -> getString(R.string.health_service_compat_summary)
+                            }
+                            Feature(preferences, Config.HEALTH_SERVICE_COMPAT, getString(R.string.health_service_compat),
+                                healthServiceSummary, available = healthServiceReady)
                             var restartingSHealth by remember { mutableStateOf(false) }
                             ArrowPreference(
                                 title = getString(if (restartingSHealth) R.string.shealth_restarting else R.string.shealth_restart_apply),

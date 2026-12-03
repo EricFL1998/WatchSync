@@ -20,6 +20,7 @@ public final class WatchModule extends XposedModule {
     private boolean cameraHooked;
     private boolean samsungHealthHooked;
     private boolean samsungHealthTweaksHooked;
+    private boolean healthServiceHooked;
     private final java.util.List<SharedPreferences.OnSharedPreferenceChangeListener> listeners =
         new java.util.ArrayList<>();
 
@@ -49,7 +50,7 @@ public final class WatchModule extends XposedModule {
         boolean main = pkg.equals(processName) && (Config.CLOCK.equals(pkg) || Config.WATCH.equals(pkg)
             || Config.NOTES_APP.equals(pkg) || Config.XIAOMI_HEALTH.equals(pkg)
             || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
-            || samsungHealth || Config.CAMERA.equals(pkg)
+            || samsungHealth || Config.HEALTH_SERVICE.equals(pkg) || Config.CAMERA.equals(pkg)
             || Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg) || PairingPolicy.POWERKEEPER.equals(pkg)
             || HyperModesSource.PACKAGE.equals(pkg));
         if (!main && !stockNotificationProcess && !samsungHealth && !xiaomiHealthDevice) return;
@@ -148,6 +149,13 @@ public final class WatchModule extends XposedModule {
                         installFeature("Samsung Health scale import", () -> SamsungScaleSink.install(app, loader, prefs));
                     }
                 }
+            }
+            return;
+        }
+        if (Config.HEALTH_SERVICE.equals(pkg)) {
+            if (!healthServiceHooked && Config.trustedForSync(info, Config.HEALTH_SERVICE)) {
+                healthServiceHooked = true;
+                installFeature("Health Service compat", () -> HealthServiceCompat.install(this, app, loader, prefs));
             }
             return;
         }

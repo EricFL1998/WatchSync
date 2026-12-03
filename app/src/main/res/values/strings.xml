@@ -224,6 +224,10 @@
     <string name="shealth_china_map_build">Requires a China Samsung Health build with the bundled AMap SDK (e.g., 7.1.4.004).</string>
     <string name="shealth_bridge">Health Service bridge (SH Bridge)</string>
     <string name="shealth_bridge_summary">Allow China Health Service 3.x (WeChat Sports, Omron devices, meal scan, and legacy HealthDataStore/PHD SDK partners) on both global and region-spoofed China Samsung Health 7.x. Releases Health SDK policy and consent checks for partner apps.</string>
+    <string name="health_service_compat">Health Service 3.0.01+ compat (AI Meal Scanner)</string>
+    <string name="health_service_compat_summary">Bypass the One UI SemFloatingFeature startup crash in China Health Service 3.0.01+ on non-Samsung phones, enable AI Meal Scanner (Douguo food recognition), and provide a local Samsung Account fallback when system Samsung Account is absent.</string>
+    <string name="health_service_compat_build">Requires original Samsung-signed China Health Service (com.samsung.android.swsportplugin).</string>
+    <string name="health_service_compat_scope">Enable Health Service (com.samsung.android.swsportplugin) in LSPosed and reopen it.</string>
     <string name="shealth_restart_apply">Apply and restart Samsung Health</string>
     <string name="shealth_restarting">Restarting Samsung Health…</string>
     <string name="shealth_restart_summary">Force-stop and relaunch Samsung Health so tweak changes take effect.</string>

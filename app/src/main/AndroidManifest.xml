@@ -17,6 +17,7 @@
         <package android:name="com.mi.health" />
         <package android:name="com.xiaomi.healthkit" />
         <package android:name="com.sec.android.app.shealth" />
+        <package android:name="com.samsung.android.swsportplugin" />
         <package android:name="com.samsung.android.app.watchmanager" />
         <package android:name="com.samsung.android.app.routines" />
         <package android:name="com.samsung.wearable.watch7plugin" />
