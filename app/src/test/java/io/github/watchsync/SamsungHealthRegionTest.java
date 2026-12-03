@@ -91,6 +91,35 @@ public class SamsungHealthRegionTest {
             "https://health-api.samsunghealthcn.com/", discoverStack, owners));
     }
 
+    @Test public void opensTheOfficialGlobalWelcomePage() {
+        assertEquals("https://static-web.samsungknowledge.com/service-card/index.html#/init",
+            SamsungHealthRegion.resolveDiscoverServiceCardUrl(
+                "https://static-web.samsunghealthcn.com/service-card/index.html#/init", true));
+    }
+
+    @Test public void keepsTheServiceAndProviderIdsOnTheOfficialGlobalIntroPage() {
+        assertEquals("https://static-web.samsungknowledge.com/service-card/index.html#/intro?providerId=provider.sample&serviceId=service-1",
+            SamsungHealthRegion.resolveDiscoverServiceCardUrl(
+                "https://static-web.samsunghealthcn.com/service-card/index.html#/intro?providerId=provider.sample&serviceId=service-1", true));
+    }
+
+    @Test public void onlyRewritesTheKnownPublicRoutesDuringOverseasCompatibility() {
+        String welcome = "https://static-web.samsunghealthcn.com/service-card/index.html#/init";
+        assertEquals(welcome, SamsungHealthRegion.resolveDiscoverServiceCardUrl(welcome, false));
+        assertNull(SamsungHealthRegion.resolveDiscoverServiceCardUrl(null, true));
+
+        for (String url : new String[] {
+            "https://static-web.samsunghealthcn.com/other/index.html#/init",
+            "https://static-web.samsunghealthcn.com/service-card/index.html#/intro?providerId=p&serviceId=s&token=test",
+            "https://static-web.samsunghealthcn.com/service-card/index.html?token=test#/init",
+            "https://static-web.samsunghealthcn.com/service-card/index.html#/intro?providerId=test%26token%3Dx&serviceId=s",
+            "https://static-web.samsunghealthcn.com.example.org/service-card/index.html#/init",
+            "https://static-web.samsungknowledge.com/service-card/index.html#/init"
+        }) {
+            assertEquals(url, SamsungHealthRegion.resolveDiscoverServiceCardUrl(url, true));
+        }
+    }
+
     @Test public void preservesWeRunSettingsAndAmapWorkoutResultUiOnChinaApk() {
         assertTrue(SamsungHealthRegion.isChinaWeRunCondition("CHINA_LEGAL_OR_NONE"));
         assertTrue(SamsungHealthRegion.isChinaWeRunCondition("CHINA_APK"));

@@ -212,7 +212,7 @@
     <string name="camera_stage_preview">Watch reported mirroring success</string>
     <string name="camera_stage_shutter">Shutter request</string>
     <string name="samsung_health_tweaks">Samsung Health tweaks</string>
-    <string name="samsung_health_tweaks_summary">SHM Unlocker, developer mode, region spoofing, China map/location lock, and Health Service bridge.</string>
+    <string name="samsung_health_tweaks_summary">For best compatibility, use the China edition of Samsung Health and the latest Health Service.</string>
     <string name="shealth_tweak_build">Requires Samsung Health with the original Samsung signature.</string>
     <string name="shealth_dev_mode">Developer mode</string>
     <string name="shealth_dev_mode_summary">Unlock all FeatureList debug options and bypass developer key verification. Open SetFeatures under Samsung Health → Settings → About.</string>

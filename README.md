@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.25**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.26**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -116,7 +116,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 **健康 → 三星健康增强**（默认折叠，点击展开）包含 SHM Unlocker、完整集成的 SHealth Tweak 功能（**开发者模式**、**地区伪装**）、**锁定国内地图与定位（高德）**、**健康服务桥接（SH Bridge）** 与 **应用并重启三星健康**。在 LSPosed 中勾选 `com.sec.android.app.shealth`（需三星原厂签名）即可启用：
 
 - **开发者模式**：解锁 `FeatureList` 全部调试功能，绕过 `FeatureSettingOn` / `CscManagerOn` 与开发者密钥验证；可在三星健康「设置 → 关于三星健康 → SetFeatures」中打开调试列表。
-- **地区伪装**：覆盖 CSC、MCC、三星账号二/三位地区码、`CountryLookup`、`AccountCountryLookup`、`Locale`、`TelephonyManager`、国行合规与同步校验，并通过跨版本 DEX 特征扫描自动解除国行版全部 `isChinaApk` 风味功能锁与 `SHEALTH#CSCUtils` 限制（使国行版切换至海外地区后也能解锁海外标签、健身视频课程、AI 食物拍照识图、冥想、心脏健康、血压趋势、PHR、睡眠教练等功能）；同时仅定向将健身/课程内容接口（`Discover` / `Program` / 相关内容推荐）从 `api.samsunghealthcn.com` 切换至 `api.samsungknowledge.com` 并清理旧空白 ETag 缓存，且自动保留国内实用功能（微信运动 `WeRun` 设置入口、薄荷健康中国食物库、国行 Wear OS 伴侣兼容、国行三星账号与云同步，以及配合高德地图锁定的运动结果页防渐隐修复）。支持 12 个地区切换与一键应用重启。
+- **地区伪装**：覆盖 CSC、MCC、三星账号二/三位地区码、`CountryLookup`、`AccountCountryLookup`、`Locale`、`TelephonyManager`、国行合规与同步校验，并通过跨版本 DEX 特征扫描自动解除国行版全部 `isChinaApk` 风味功能锁与 `SHEALTH#CSCUtils` 限制（使国行版切换至海外地区后也能解锁海外标签、健身视频课程、AI 食物拍照识图、冥想、心脏健康、血压趋势、PHR、睡眠教练等功能）；同时仅定向将健身/课程内容接口（`Discover` / `Program` / 相关内容推荐）从 `api.samsunghealthcn.com` 切换至 `api.samsungknowledge.com` 并清理旧空白 ETag 缓存，并把「发现」里的服务卡片（欢迎页与标准 `#/intro` 详情页）指向三星官方国际静态页、同时放行该域名的网页桥信任，修复切换海外地区后点开卡片只显示 XML `AccessDenied` 的问题，且自动保留国内实用功能（微信运动 `WeRun` 设置入口、薄荷健康中国食物库、国行 Wear OS 伴侣兼容、国行三星账号与云同步，以及配合高德地图锁定的运动结果页防渐隐修复）。支持 12 个地区切换与一键应用重启。
 - **锁定国内地图与定位（高德）**：面向内置高德地图与高德 APS 定位 SDK 的三星健康国行版（如 `7.1.4.004`）。开启地区伪装切往海外地区时，拦截运动/地图链路的 `GoogleApiAvailability` 检测（放行 FCM 推送与 Wear OS），同时锁定高德地图/定位隐私合规与国行模式，使运动地图、日常活动地图、GCJ-02 轨迹纠偏与系统/国内定位服务继续正常工作；在无高德 SDK 的国际版上自动跳过。
 - **健康服务桥接（SH Bridge）**：在三星健康进程内同时放行新版 Health SDK（`SdkPolicyManager`）、旧版 HealthDataStore/PHD SDK（`PhdSdkPolicyManager`）与同意校验（`AbstractUserPermissionManager`），让国行「健康服务 3.x」（`com.samsung.android.swsportplugin`，含微信运动步数同步、欧姆龙蓝牙设备、餐食扫描写入等）在国际版及跨区伪装后的国行版三星健康 7.x 上恢复使用。注意：该开关开启后会一并放行三星健康内走同一 SDK 的第三方合作方应用。
 - **健康服务 3.0.01+ 兼容（AI 餐食扫描仪）**：在 LSPosed 作用域中额外勾选原厂签名的国行「健康服务」（`com.samsung.android.swsportplugin`）即可开启。通过跨版本 DEX 特征扫描在启动前绕过 One UI 专属的 `SemFloatingFeature`（`SEC_FLOATING_FEATURE_COMMON_CONFIG_AI_VERSION`）闪退并启用豆果 AI 餐食拍照识图，同时为缺少系统三星账号的非三星手机提供本地登录态回退（不改动原生签名校验）。

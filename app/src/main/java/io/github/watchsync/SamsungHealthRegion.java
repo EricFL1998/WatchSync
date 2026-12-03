@@ -1,19 +1,24 @@
 package io.github.watchsync;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import io.github.libxposed.api.XposedInterface;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /** Region spoofing, China-flavor unlock, fitness API redirect, and domestic feature retention hooks. */
 final class SamsungHealthRegion {
@@ -35,6 +40,16 @@ final class SamsungHealthRegion {
     private static final String TEMP_PREF_REMOTE = "temporary_sharedpreferences_remote";
     private static final String KEY_DISCOVER_ETAG = "key_discover_e_tag";
     private static final String CHINA_WEARABLE_PKG = "com.google.android.wearable.app.cn";
+    private static final String H_WEB_VIEW = "com.samsung.android.app.shealth.webkit.HWebView";
+    private static final String GLOBAL_DISCOVER_HOST = "static-web.samsungknowledge.com";
+    private static final String DISCOVER_WEB_ACTIVITY =
+        "com.samsung.android.app.shealth.webservice.WebServiceWebActivity";
+    private static final String DISCOVER_CONTENT_URL = "content.url";
+    private static final String DISCOVER_CARD_PATH = "/service-card/index.html#";
+    private static final String CHINA_DISCOVER_CARD = "https://static-web.samsunghealthcn.com" + DISCOVER_CARD_PATH;
+    private static final String GLOBAL_DISCOVER_CARD = "https://" + GLOBAL_DISCOVER_HOST + DISCOVER_CARD_PATH;
+    private static final Pattern DISCOVER_INTRO =
+        Pattern.compile("/intro\\?providerId=[A-Za-z0-9._-]+&serviceId=[A-Za-z0-9._-]+");
 
     private static final String[] AMAP_RESULT_UI_CLASSES = {
         "com.samsung.android.app.shealth.tracker.sport.workout.result.main.ExerciseWorkoutResultMainActivity",
@@ -152,6 +167,7 @@ final class SamsungHealthRegion {
         hookCountryLookup(module, loader, hookedMethods);
         hookRecoverableAccountCountry(module, loader, hookedMethods);
         hookFitnessContentApis(module, loader, discovered, hookedMethods);
+        WatchModule.safely("Samsung Health Discover service cards", () -> hookDiscoverServiceCards(module, loader));
         hookDomesticFeatureRetention(module, loader, context, discovered, hookedMethods);
 
         Class<?> featureManager = SamsungHealthDevMode.loadOrNull(loader, FEATURE_MANAGER);
@@ -259,6 +275,63 @@ final class SamsungHealthRegion {
                     return chain.proceed();
                 });
         }
+    }
+
+    /**
+     * The China build serves Discover cards from its own static host, which now answers the card
+     * shell with an XML AccessDenied, and it only enables its JavaScript bridge for hosts on its
+     * own allowlist. Point the two confirmed public card routes at the official global page, and
+     * trust just that Samsung host so the page can request consents. Both stay behind overseas
+     * compatibility.
+     */
+    private static void hookDiscoverServiceCards(WatchModule module, ClassLoader loader) {
+        if (!chinaBuild) return;
+
+        Class<?> webView = SamsungHealthDevMode.loadOrNull(loader, H_WEB_VIEW);
+        Method hostTrusted = webView == null ? null
+            : SamsungHealthDevMode.findMethod(webView, "h", String.class, ArrayList.class);
+        if (hostTrusted != null && hostTrusted.getReturnType() == boolean.class) {
+            module.hook(hostTrusted)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    if (regionEnabled && !activeCountry.isChina()
+                            && GLOBAL_DISCOVER_HOST.equals(chain.getArg(0))) {
+                        return Boolean.TRUE;
+                    }
+                    return chain.proceed();
+                });
+        }
+
+        Class<?> activityClass = SamsungHealthDevMode.loadOrNull(loader, DISCOVER_WEB_ACTIVITY);
+        Method onCreate = activityClass == null ? null
+            : SamsungHealthDevMode.findMethod(activityClass, "onCreate", Bundle.class);
+        if (onCreate == null) return;
+
+        module.hook(onCreate)
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(chain -> {
+                if (regionEnabled && !activeCountry.isChina()) {
+                    Activity activity = (Activity) chain.getThisObject();
+                    Intent intent = activity.getIntent();
+                    if (intent != null) {
+                        String url = intent.getStringExtra(DISCOVER_CONTENT_URL);
+                        String resolved = resolveDiscoverServiceCardUrl(url, true);
+                        if (url != null && !url.equals(resolved)) {
+                            intent.putExtra(DISCOVER_CONTENT_URL, resolved);
+                            logInfo("opening international Discover service card");
+                        }
+                    }
+                }
+                return chain.proceed();
+            });
+    }
+
+    static String resolveDiscoverServiceCardUrl(String url, boolean useOverseasCompatibility) {        if (!useOverseasCompatibility || url == null || !url.startsWith(CHINA_DISCOVER_CARD)) return url;
+        String route = url.substring(CHINA_DISCOVER_CARD.length());
+        if ("/init".equals(route) || DISCOVER_INTRO.matcher(route).matches()) {
+            return GLOBAL_DISCOVER_CARD + route;
+        }
+        return url;
     }
 
     private static void hookDomesticFeatureRetention(WatchModule module, ClassLoader loader, Context context,
