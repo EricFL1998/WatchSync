@@ -30,7 +30,6 @@ final class Config {
     static final String PREFS = "watch_sync";
     static final String ALARMS = "alarms";
     static final String RING = "alarm_controls";
-    static final String CLOCK_MIRROR = "clock_mirror";
     static final String TIMERS = "timers";
     static final String WORLD = "world_clock";
     static final String DND = "dnd";
@@ -93,7 +92,7 @@ final class Config {
 
     static SyncCategory categoryOf(String feature) {
         return switch (feature) {
-            case ALARMS, RING, TIMERS, BEDTIME, WORLD, CLOCK_MIRROR -> SyncCategory.CLOCK;
+            case ALARMS, RING, TIMERS, BEDTIME, WORLD -> SyncCategory.CLOCK;
             case SMS, MSG -> SyncCategory.MESSAGES;
             case EVENTS, EVENT_WRITES, CALENDAR, SHIFTS, SHIFT_ALERTS -> SyncCategory.CALENDAR;
             case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP, HYPERMODES_MODES, HYPERMODES_AUTOMATIONS -> SyncCategory.MODES;

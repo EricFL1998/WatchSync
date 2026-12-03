@@ -351,9 +351,6 @@ class MainActivity : ComponentActivity() {
                             Feature(preferences, Config.TIMERS, getString(R.string.timer_alerts),
                                 getString(R.string.timer_alerts_summary),
                                 available = clockAvailable)
-                            Feature(preferences, Config.CLOCK_MIRROR, getString(R.string.clock_mirror),
-                                getString(R.string.clock_mirror_summary),
-                                available = notificationsAvailable, stockDefault = true)
                             Feature(preferences, Config.BEDTIME, getString(R.string.bedtime_alarm),
                                 getString(R.string.bedtime_alarm_summary),
                                 available = clockAvailable)
@@ -523,8 +520,6 @@ class MainActivity : ComponentActivity() {
                     item("alerts") {
                         ExpandableGroup(R.string.notifications, getString(R.string.notifications_summary), expanded, ::toggleCategory,
                             Config.SyncCategory.NOTIFICATIONS, preferences) {
-                            BasicComponent(title = getString(R.string.watch_alerts),
-                                summary = getString(R.string.watch_alerts_summary))
                             Feature(preferences, Config.NOTES, getString(R.string.notes),
                                 getString(R.string.notes_summary),
                                 available = notificationsAvailable, stockDefault = true)

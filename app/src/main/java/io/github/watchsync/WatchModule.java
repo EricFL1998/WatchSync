@@ -134,7 +134,7 @@ public final class WatchModule extends XposedModule {
             return;
         }
         if ((Config.WATCH + ":persistent").equals(processName)) {
-            if (Config.trustedForSync(info, Config.WATCH)) installNotificationHooks(loader, prefs);
+            if (Config.trustedForSync(info, Config.WATCH)) installNotificationHooks(app, loader, prefs);
             return;
         }
         if (Config.SAMSUNG_HEALTH.equals(pkg)) {
@@ -337,26 +337,46 @@ public final class WatchModule extends XposedModule {
         });
     }
 
-    private void installNotificationHooks(ClassLoader loader, SharedPreferences prefs) {
+    private void installNotificationHooks(Context app, ClassLoader loader, SharedPreferences prefs) {
         installFeature("stock notification controls", () -> {
             Class<?> listener = Reflect.type(loader,
                 "com.google.android.libraries.wear.companion.notification.service.CompanionNotificationListenerService");
-            hook(Reflect.method(listener, "onNotificationPosted", StatusBarNotification.class,
-                NotificationListenerService.RankingMap.class)).intercept(chain -> {
-                    StatusBarNotification notification = (StatusBarNotification) chain.getArg(0);
-                    return allowsNotification(notification, prefs) ? chain.proceed() : null;
-                });
+            int postedHooked = 0;
             for (Method method : listener.getDeclaredMethods()) {
-                if (!method.getName().equals("getActiveNotifications") ||
-                        method.getReturnType() != StatusBarNotification[].class) continue;
+                if (!method.getName().equals("onNotificationPosted")) continue;
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length == 0 || params[0] != StatusBarNotification.class) continue;
                 hook(method).intercept(chain -> {
-                    Object result = chain.proceed();
-                    if (!(result instanceof StatusBarNotification[] current)) return result;
-                    return java.util.Arrays.stream(current).filter(item -> allowsNotification(item, prefs))
-                        .toArray(StatusBarNotification[]::new);
+                    StatusBarNotification notification = (StatusBarNotification) chain.getArg(0);
+                    return allowsNotification(app, notification, prefs) ? chain.proceed() : null;
                 });
+                postedHooked++;
+            }
+            if (postedHooked == 0) {
+                throw new NoSuchMethodException("CompanionNotificationListenerService.onNotificationPosted");
+            }
+            int activeHooked = hookActiveNotifications(listener, app, prefs);
+            if (activeHooked == 0) {
+                hookActiveNotifications(NotificationListenerService.class, app, prefs);
             }
         });
+    }
+
+    private int hookActiveNotifications(Class<?> owner, Context app, SharedPreferences prefs) {
+        int hooked = 0;
+        for (Method method : owner.getDeclaredMethods()) {
+            if (!method.getName().equals("getActiveNotifications") ||
+                    method.getReturnType() != StatusBarNotification[].class) continue;
+            hook(method).intercept(chain -> {
+                Object result = chain.proceed();
+                if (!(result instanceof StatusBarNotification[] current)) return result;
+                return java.util.Arrays.stream(current)
+                    .filter(item -> allowsNotification(app, item, prefs))
+                    .toArray(StatusBarNotification[]::new);
+            });
+            hooked++;
+        }
+        return hooked;
     }
 
     private void installMessages(ClassLoader loader, String service, boolean timer) {
@@ -374,22 +394,8 @@ public final class WatchModule extends XposedModule {
         });
     }
 
-    private boolean allowsNotification(StatusBarNotification notification, SharedPreferences prefs) {
-        if (notification == null) return true;
-        String pkg = notification.getPackageName();
-        String key = notificationKey(pkg);
-        if (key != null && Config.categoryOf(key).enabled(prefs) && !prefs.getBoolean(key, true)) return false;
-        return true;
-    }
-
-    private static String notificationKey(String pkg) {
-        return switch (pkg) {
-            case Config.CLOCK -> Config.CLOCK_MIRROR;
-            case "com.android.mms", "com.google.android.apps.messaging" -> Config.MSG;
-            case "com.android.calendar", "com.xiaomi.calendar", "com.google.android.calendar" -> Config.CALENDAR;
-            case "com.miui.notes" -> Config.NOTES;
-            default -> null;
-        };
+    private boolean allowsNotification(Context app, StatusBarNotification notification, SharedPreferences prefs) {
+        return NotificationPolicy.allows(notification, Config.info(app, Config.SAMSUNG_CLOCK) != null, prefs);
     }
 
     void keepPreferenceListener(SharedPreferences prefs, SharedPreferences.OnSharedPreferenceChangeListener listener) {

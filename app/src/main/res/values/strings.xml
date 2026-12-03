@@ -29,8 +29,6 @@
     <string name="alarm_alerts_summary">Ring in the watch app. The stock watch’s snooze and dismiss buttons affect the watch only.</string>
     <string name="timer_alerts">Timer alerts</string>
     <string name="timer_alerts_summary">Show phone timer completion on the watch. Phone control requires a version that identifies the timer session.</string>
-    <string name="clock_mirror">Mirror clock notifications</string>
-    <string name="clock_mirror_summary">Forward Xiaomi Clock notifications to the watch. Turn this off after checking that native watch alerts work.</string>
     <string name="bedtime_alarm">Bedtime wake-up alarm</string>
     <string name="bedtime_alarm_summary">Show the Xiaomi wake-up alarm in the stock watch app.</string>
     <string name="world_clocks">World clocks</string>
@@ -69,9 +67,7 @@
     <string name="permission_granted">Granted</string>
     <string name="permission_grant">Grant access in system settings</string>
     <string name="notifications">Notifications</string>
-    <string name="notifications_summary">Clock alert duplicates and notes reminders</string>
-    <string name="watch_alerts">Clock notifications</string>
-    <string name="watch_alerts_summary">Phone clock alerts can still be mirrored alongside native watch alerts.</string>
+    <string name="notifications_summary">Notes reminders and watch to-dos</string>
     <string name="notes">Notes &amp; task alerts</string>
     <string name="notes_summary">Allow Xiaomi Notes alerts selected in Galaxy Wearable.</string>
     <string name="todos">To-dos</string>

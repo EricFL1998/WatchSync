@@ -100,8 +100,8 @@ internal object PairingSetup {
         }
         if (enabled(Config.RECORDINGS)) add(PairingPolicy.Access.RECORDINGS)
         if (enabled(Config.DND)) add(PairingPolicy.Access.DND)
-        if (enabled(Config.CLOCK_MIRROR, true) || enabled(Config.MSG, true) ||
-            enabled(Config.CALENDAR, true) || enabled(Config.NOTES, true)) add(PairingPolicy.Access.NOTIFICATION_LISTENER)
+        if (enabled(Config.MSG, true) || enabled(Config.CALENDAR, true) ||
+            enabled(Config.NOTES, true)) add(PairingPolicy.Access.NOTIFICATION_LISTENER)
     }
 
     fun setBoot(context: Context, enabled: Boolean) {

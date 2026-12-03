@@ -29,8 +29,6 @@
     <string name="alarm_alerts_summary">在手表闹钟应用中响铃。手表的稍后提醒和关闭仅影响手表。</string>
     <string name="timer_alerts">计时器提醒</string>
     <string name="timer_alerts_summary">在手表上显示手机计时结束提醒。控制手机需要手表能够识别本次计时。</string>
-    <string name="clock_mirror">镜像时钟通知</string>
-    <string name="clock_mirror_summary">把小米时钟通知转发到手表。确认手表原生提醒正常后，可关闭镜像。</string>
     <string name="bedtime_alarm">就寝起床闹钟</string>
     <string name="bedtime_alarm_summary">在手表原生闹钟中显示小米时钟的起床闹钟。</string>
     <string name="world_clocks">世界时钟</string>
@@ -69,9 +67,7 @@
     <string name="permission_granted">已授权</string>
     <string name="permission_grant">前往系统设置授权</string>
     <string name="notifications">通知</string>
-    <string name="notifications_summary">重复的时钟提醒与便签提醒</string>
-    <string name="watch_alerts">时钟提醒</string>
-    <string name="watch_alerts_summary">手机时钟的镜像提醒可能与手表的原生提醒同时出现。</string>
+    <string name="notifications_summary">小米便签提醒与手表待办</string>
     <string name="notes">便签与待办提醒</string>
     <string name="notes_summary">转发在 Galaxy Wearable 中已选的小米便签提醒。</string>
     <string name="todos">待办</string>
