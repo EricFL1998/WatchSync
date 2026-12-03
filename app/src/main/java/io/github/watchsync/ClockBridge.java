@@ -101,7 +101,7 @@ final class ClockBridge {
             if (output.containsKey("a")) output.putBoolean("alarm_identity", true);
         }
         if (Config.enabled(prefs, Config.BEDTIME, false)) readSnapshot(output, "b", this::wakeSnapshot);
-        if (Config.enabled(prefs, Config.SLEEP_SCHEDULE, false)) readSnapshot(output, "sleep", this::sleepSchedule);
+        if (Config.sleepSyncEnabled(prefs)) readSnapshot(output, "sleep", this::sleepSchedule);
         if (Config.enabled(prefs, Config.WORLD, false)) {
             readSnapshot(output, "w", () -> WorldClockBridge.snapshot(context.getContentResolver()));
         }

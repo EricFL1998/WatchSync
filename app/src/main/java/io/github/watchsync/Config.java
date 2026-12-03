@@ -131,6 +131,24 @@ final class Config {
         return routinesHostStatus(signer, ownSigner, hasTransport);
     }
 
+    enum SleepSyncBackend {
+        DISABLED, HYPERMODES, CLOCK_SCHEDULE
+    }
+
+    static boolean sleepSyncEnabled(SharedPreferences options) {
+        if (options == null) return false;
+        return enabled(options, HYPERMODES_SLEEP, false) || enabled(options, SLEEP_SCHEDULE, false);
+    }
+
+    static SleepSyncBackend sleepSyncBackend(boolean enabled, boolean hyperModesInstalled) {
+        if (!enabled) return SleepSyncBackend.DISABLED;
+        return hyperModesInstalled ? SleepSyncBackend.HYPERMODES : SleepSyncBackend.CLOCK_SCHEDULE;
+    }
+
+    static SleepSyncBackend sleepSyncBackend(SharedPreferences options, boolean hyperModesInstalled) {
+        return sleepSyncBackend(sleepSyncEnabled(options), hyperModesInstalled);
+    }
+
     static boolean enabled(SharedPreferences options, String feature, boolean defaultValue) {
         SyncCategory category = categoryOf(feature);
         return (category == null || category.enabled(options)) && options.getBoolean(feature, defaultValue);

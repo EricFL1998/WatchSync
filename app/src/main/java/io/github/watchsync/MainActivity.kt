@@ -175,13 +175,22 @@ class MainActivity : ComponentActivity() {
         val healthServiceSupported = Config.trustedForSync(healthService, Config.HEALTH_SERVICE)
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
-        val hyperModesSleepEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_SLEEP, false) } == true
+        val sleepSyncEnabled = preferences?.let { Config.sleepSyncEnabled(it) } == true
         val hyperModesModesEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_MODES, false) } == true
         val hyperModesAutomationsEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_AUTOMATIONS, false) } == true
         var runtime by remember { mutableStateOf(RuntimeStatus()) }
 
         LaunchedEffect(binding, readSettings) {
             if (preferences != null) {
+                if (preferences.getBoolean(Config.SLEEP_SCHEDULE, false)) {
+                    runCatching {
+                        preferences.edit()
+                            .putBoolean(Config.HYPERMODES_SLEEP, true)
+                            .putBoolean(Config.SLEEP_SCHEDULE, false)
+                            .commit()
+                    }
+                    revision++
+                }
                 updateWatchDndPermission(preferences)
                 updateWeatherPermission(preferences)
                 updateRoutinesTransportPermissions(preferences, force = false)
@@ -190,7 +199,7 @@ class MainActivity : ComponentActivity() {
                 configureScaleExport(preferences, xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
             }
             while (true) {
-                val hyperModes = if ((hyperModesSleepEnabled || hyperModesModesEnabled || hyperModesAutomationsEnabled)
+                val hyperModes = if ((sleepSyncEnabled || hyperModesModesEnabled || hyperModesAutomationsEnabled)
                         && hyperModesInstalled) withContext(Dispatchers.IO) {
                     HyperModesSource.read(this@MainActivity, true)
                 } else null
@@ -325,7 +334,7 @@ class MainActivity : ComponentActivity() {
                                 runtime.clock?.let { BasicComponent(title = getString(R.string.xiaomi_clock), summary = it) }
                                 runtime.watch?.let { BasicComponent(title = getString(R.string.alarm_bridge), summary = it) }
                                 runtime.modes?.let { BasicComponent(title = getString(R.string.dnd), summary = it) }
-                                runtime.sleep?.let { BasicComponent(title = getString(R.string.sleep_schedule), summary = it) }
+                                runtime.sleep?.let { BasicComponent(title = getString(R.string.hypermodes_sleep), summary = it) }
                             }
                         }
                     }
@@ -410,31 +419,43 @@ class MainActivity : ComponentActivity() {
                     item("modes") {
                         ExpandableGroup(R.string.modes, getString(R.string.modes_summary), expanded, ::toggleCategory,
                             Config.SyncCategory.MODES, preferences) {
+                            val sleepFallbackAvailable = notificationsAvailable && clockScoped && clockSupported
+                            val sleepAvailable = if (hyperModesInstalled) notificationsAvailable else sleepFallbackAvailable
                             Feature(preferences, Config.HYPERMODES_SLEEP, getString(R.string.hypermodes_sleep),
-                                getString(if (hyperModesInstalled) R.string.hypermodes_sleep_summary
-                                    else R.string.hypermodes_missing),
-                                available = notificationsAvailable && hyperModesInstalled)
-                            if (hyperModesSleepEnabled) {
-                                val snapshot = runtime.hyperModes
-                                BasicComponent(
-                                    title = getString(when {
-                                        snapshot == null -> R.string.hypermodes_waiting_source
-                                        runtime.hyperModesStatus == "ready" -> R.string.hypermodes_sent
-                                        runtime.hyperModesStatus == "idle" -> R.string.hypermodes_idle
-                                        else -> R.string.hypermodes_waiting_watch
-                                    }),
-                                    summary = snapshot?.let {
-                                        val modes = resources.getQuantityString(
-                                            R.plurals.hypermodes_mode_count, it.modeCount(), it.modeCount(),
-                                        )
-                                        if (it.enabledRoutines() < 0) modes else {
-                                            val routines = resources.getQuantityString(
-                                                R.plurals.hypermodes_routine_count, it.enabledRoutines(), it.enabledRoutines(),
+                                getString(when {
+                                    hyperModesInstalled -> R.string.hypermodes_sleep_summary
+                                    !clockSupported -> R.string.sleep_fallback_clock_build
+                                    !clockScoped -> R.string.sleep_fallback_clock_scope
+                                    else -> R.string.sleep_fallback_summary
+                                }),
+                                available = sleepAvailable)
+                            if (sleepSyncEnabled) {
+                                if (hyperModesInstalled) {
+                                    val snapshot = runtime.hyperModes
+                                    BasicComponent(
+                                        title = getString(when {
+                                            snapshot == null -> R.string.hypermodes_waiting_source
+                                            runtime.hyperModesStatus == "ready" -> R.string.hypermodes_sent
+                                            runtime.hyperModesStatus == "idle" -> R.string.hypermodes_idle
+                                            else -> R.string.hypermodes_waiting_watch
+                                        }),
+                                        summary = snapshot?.let {
+                                            val modes = resources.getQuantityString(
+                                                R.plurals.hypermodes_mode_count, it.modeCount(), it.modeCount(),
                                             )
-                                            getString(R.string.hypermodes_source_counts, modes, routines)
-                                        }
-                                    },
-                                )
+                                            if (it.enabledRoutines() < 0) modes else {
+                                                val routines = resources.getQuantityString(
+                                                    R.plurals.hypermodes_routine_count, it.enabledRoutines(), it.enabledRoutines(),
+                                                )
+                                                getString(R.string.hypermodes_source_counts, modes, routines)
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    BasicComponent(
+                                        title = runtime.sleep ?: getString(R.string.sleep_fallback_waiting),
+                                    )
+                                }
                             }
                             Feature(
                                 preferences,
@@ -489,9 +510,6 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             }
-                            Feature(preferences, Config.SLEEP_SCHEDULE, getString(R.string.sleep_schedule),
-                                getString(R.string.sleep_schedule_summary),
-                                available = watchScoped && clockScoped && supported && clockSupported)
                             Feature(preferences, Config.DND, getString(R.string.dnd_sync),
                                 getString(R.string.dnd_summary),
                                 available = notificationsAvailable && hasPolicy)
@@ -1282,12 +1300,18 @@ class MainActivity : ComponentActivity() {
             when (key) {
                 Config.XIAOMI_HEALTH_DATA, Config.SCALE_EXPORT, Config.SCALE_COMPOSITION ->
                     saveHealthSwitch(preferences, key, value)
+                Config.HYPERMODES_SLEEP ->
+                    preferences.edit().putBoolean(Config.HYPERMODES_SLEEP, value)
+                        .putBoolean(Config.SLEEP_SCHEDULE, false).commit()
                 else -> preferences.edit().putBoolean(key, value).commit()
             }
         }.getOrDefault(false)
         if (!saved) {
             message = getString(R.string.feature_save_failed, title)
             return
+        }
+        if ((key == Config.HYPERMODES_SLEEP || key == Config.SyncCategory.MODES.key) && !value) {
+            local.edit().remove("status_sleep").remove("status_hypermodes").apply()
         }
         if (key == Config.DND || key == Config.SyncCategory.MODES.key) {
             updateWatchDndPermission(preferences)

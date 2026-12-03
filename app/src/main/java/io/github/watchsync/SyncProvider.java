@@ -143,13 +143,17 @@ public final class SyncProvider extends ContentProvider {
                         result.putLong(key + "_time", state.getLong(key + "_time", 0));
                     }
                     result.putBoolean("alarm_identity", state.getBoolean("alarm_identity", false));
+                    result.putBoolean("hypermodes_installed", Config.info(context, HyperModesSource.PACKAGE) != null);
                     return result;
                 }
                 case "hypermodes_bedtime" -> {
                     require(plugin);
-                    var snapshot = HyperModesSource.read(context, false);
-                    if (snapshot == null) return Bundle.EMPTY;
+                    boolean installed = Config.info(context, HyperModesSource.PACKAGE) != null;
                     Bundle result = new Bundle();
+                    result.putBoolean("installed", installed);
+                    if (!installed) return result;
+                    var snapshot = HyperModesSource.read(context, false);
+                    if (snapshot == null) return result;
                     result.putBoolean("active", snapshot.bedtimeActive());
                     result.putLong("changed_at", snapshot.changedAt());
                     return result;
@@ -162,6 +166,7 @@ public final class SyncProvider extends ContentProvider {
                 }
                 case "hypermodes_queue_bedtime" -> {
                     require(plugin);
+                    if (Config.info(context, HyperModesSource.PACKAGE) == null) return Bundle.EMPTY;
                     if (extras == null || !extras.containsKey("active")) return Bundle.EMPTY;
                     long time = extras.getLong("issued_at");
                     if (time <= lastHyperModesCommandAt

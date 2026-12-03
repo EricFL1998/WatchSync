@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.17. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.18. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -27,9 +27,8 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | Timer alerts | Shows completion from Xiaomi Clock’s alert service with the timer name and duration. Phone-side dismiss and restart require an identifiable timer session. Running countdowns and watch-created timers are outside this adapter. |
 | Bedtime wake-up alarm | Shows the configured Xiaomi wake-up alarm through the stock alarm list. Edit the schedule in Xiaomi Clock. |
 | World clocks | Sends matched cities from Xiaomi Clock. The mapping covers 210 city IDs. Existing watch cities are preserved. |
-| Sleep schedule (experimental) | Sends a weekly Xiaomi Clock bedtime schedule to the watch through Samsung’s sleep schedule record. Edit it on the phone. This is separate from the wake-up alarm. |
 | Do Not Disturb | Exchanges on and off state with the watch. When the watch supplies an end time, the module schedules expiry for its own phone DND rule. Grant DND access from the app. |
-| Sleep mode | Enable Sleep mode under Sync → Modes. Watch Sync uses the Samsung plugin’s native sleep settings channel and forwards sleep changes from the watch to HyperModes. |
+| Sleep mode | Enable Sleep mode under Sync → Modes. When HyperModes is installed, Watch Sync syncs live sleep mode state bidirectionally with the watch through the Samsung plugin’s native sleep settings channel; when HyperModes is not installed, it automatically falls back to sending Xiaomi Clock’s weekly bedtime schedule to the watch (edit on the phone). |
 | Native SMS (experimental) | Lets the Samsung plugin advertise standard SMS support with Xiaomi Messages as the default. The plugin must already have Android's SMS permissions. Samsung RCS, MMS behavior, and history backfill require further validation. |
 | Mirror clock notifications | Controls the Galaxy Wearable copy of Xiaomi Clock notifications. Confirm native ringing on the watch before turning this off. |
 | Events & reminders | Uses the native Samsung Calendar transport with Android Calendar Provider and the plugin’s Calendar permission. The plugin includes event reminder offsets and recurring-event information. |

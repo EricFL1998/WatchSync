@@ -129,6 +129,8 @@ final class WearBridge {
 
     private boolean on(String key) { return Config.enabled(options, key, false); }
 
+    private boolean sleepSyncOn() { return Config.sleepSyncEnabled(options); }
+
     private void reconcileSafely() {
         reportConnection();
         if (!clockStops.isEmpty()) WatchModule.safely("retry native Clock alerts", this::flushClockStops);
@@ -404,7 +406,8 @@ final class WearBridge {
     }
 
     private void pushSleepSchedule(Bundle state) throws Exception {
-        if (!on(Config.SLEEP_SCHEDULE)) {
+        boolean hyperModesInstalled = state.getBoolean("hypermodes_installed", false);
+        if (Config.sleepSyncBackend(sleepSyncOn(), hyperModesInstalled) != Config.SleepSyncBackend.CLOCK_SCHEDULE) {
             lastSleepSchedule = null;
             return;
         }
@@ -455,7 +458,7 @@ final class WearBridge {
     }
 
     private void refreshHyperModes() {
-        if (on(Config.HYPERMODES_SLEEP) || lastHyperModesStatus != null || ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
+        if (sleepSyncOn() || lastHyperModesStatus != null || ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
             if (!hyperModesRefreshQueued.compareAndSet(false, true)) return;
             hyperModesWorker.execute(() -> {
                 hyperModesRefreshQueued.set(false);
@@ -473,17 +476,26 @@ final class WearBridge {
         }
     }
 
+    private void clearHyperModesBedtimeState() {
+        lastHyperModesDelivery = null;
+        if (ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
+            ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
+        }
+        if (lastHyperModesStatus != null) setHyperModesStatus(null);
+    }
+
     private void syncHyperModesBedtime() throws Exception {
-        if (!on(Config.HYPERMODES_SLEEP)) {
-            lastHyperModesDelivery = null;
-            if (ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
-                ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
-            }
-            if (lastHyperModesStatus != null) setHyperModesStatus(null);
+        if (!sleepSyncOn()) {
+            clearHyperModesBedtimeState();
             return;
         }
         Bundle source = SyncProvider.call(context, "hypermodes_bedtime", null, null);
-        if (source == null || !source.containsKey("active")) {
+        boolean hyperModesInstalled = source != null && source.getBoolean("installed", false);
+        if (Config.sleepSyncBackend(true, hyperModesInstalled) != Config.SleepSyncBackend.HYPERMODES) {
+            clearHyperModesBedtimeState();
+            return;
+        }
+        if (!source.containsKey("active")) {
             lastHyperModesDelivery = null;
             setHyperModesStatus("waiting_source");
             return;
@@ -516,7 +528,7 @@ final class WearBridge {
         Object map = Reflect.get(wrapped, "b");
         boolean unchanged = active == (Boolean) Reflect.invoke(map, "d",
             new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
-        if (!unchanged && on(Config.HYPERMODES_SLEEP)) {
+        if (!unchanged && sleepSyncOn()) {
             Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
             putBoolean(update, "booleanIsChecked", active);
             putString(update, "from", "phone");
@@ -535,7 +547,7 @@ final class WearBridge {
     }
 
     void onHyperModesBedtimeItem(Object item) throws Exception {
-        if (!on(Config.HYPERMODES_SLEEP)) return;
+        if (!sleepSyncOn()) return;
         Uri uri = (Uri) Reflect.invoke(item, "getUri", NONE);
         if (uri == null || !"wear".equals(uri.getScheme()) || uri.getHost() == null
                 || !BEDTIME_STATE_PATH.equals(uri.getPath())) return;
@@ -549,7 +561,7 @@ final class WearBridge {
         if (active != (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", true)) return;
         String node = uri.getHost();
         hyperModesWorker.execute(() -> WatchModule.safely("receive watch bedtime", () -> {
-            if (!on(Config.HYPERMODES_SLEEP) || !nodes().equals(Set.of(node))) return;
+            if (!sleepSyncOn() || !nodes().equals(Set.of(node))) return;
             Bundle request = new Bundle();
             request.putLong("issued_at", issuedAt);
             request.putBoolean("active", active);

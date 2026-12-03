@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.17**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.18**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -27,9 +27,8 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 | 计时提醒 | 在手表显示小米时钟的计时名称和时长。手机端关闭或重新计时要求手表传回本次计时的标识。当前路径覆盖计时完成提醒。 |
 | 就寝唤醒闹钟 | 在手表原生闹钟列表显示小米设定的唤醒闹钟，请在手机编辑。 |
 | 世界时钟 | 同步可匹配的小米时钟城市，覆盖 210 个城市 ID，并保留手表已有城市。 |
-| 睡眠计划（实验） | 将小米时钟的每周就寝计划发送到三星睡眠计划记录。计划在手机编辑，与唤醒闹钟分别设置。 |
 | 勿扰 | 同步开启和关闭状态。当手表提供截止时间时，模块会为自己的手机勿扰规则安排到期。需要给 Watch Sync 授予勿扰权限。 |
-| 睡眠模式 | 在「同步 → 模式 → 睡眠模式」开启。Watch Sync 通过三星插件的原生设置通道同步睡眠状态，并将手表的睡眠启停请求交回 HyperModes。 |
+| 睡眠模式 | 在「同步 → 模式 → 睡眠模式」开启。已安装 HyperModes 时，通过三星插件的原生设置通道实时双向同步睡眠模式状态；未安装 HyperModes 时，自动回退为将小米时钟的每周就寝计划发送至手表（在手机端编辑）。 |
 | 原生短信（实验） | 默认短信应用为小米短信时，可让三星插件声明标准 SMS 支持。插件需要已有 Android 短信权限。RCS、MMS 和历史补录仍需验证。 |
 | 镜像时钟通知 | 控制 Galaxy Wearable 转发到手表的时钟通知。确认手表原生响铃正常后，可关闭镜像。 |
 | 日历事件与提醒 | 通过三星原生传输和 Android 日历提供者同步。需要插件的日历权限。传输包含提醒提前量及重复事件信息。 |

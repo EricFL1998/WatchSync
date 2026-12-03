@@ -26,7 +26,7 @@ final class HyperModesHook {
     }
 
     private static boolean anyHyperModesEnabled(SharedPreferences preferences) {
-        return Config.enabled(preferences, Config.HYPERMODES_SLEEP, false)
+        return Config.sleepSyncEnabled(preferences)
             || Config.enabled(preferences, Config.HYPERMODES_MODES, false)
             || Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false);
     }
@@ -41,14 +41,14 @@ final class HyperModesHook {
         var automationWorker = Executors.newCachedThreadPool();
         Runnable refresh = () -> worker.execute(() -> {
             WatchModule.safely("apply watch bedtime in HyperModes", () -> {
-                if (!Config.enabled(preferences, Config.HYPERMODES_SLEEP, false)) return;
+                if (!Config.sleepSyncEnabled(preferences)) return;
                 Bundle command = SyncProvider.call(context, "hypermodes_take_bedtime", null, null);
                 if (command == null || !command.containsKey("active")) return;
                 String current = Settings.Global.getString(resolver, HyperModesSource.MODES_KEY);
                 if (current == null) return;
                 var update = HyperModesSource.bedtimeUpdate(current, command.getBoolean("active"),
                     command.getLong("issued_at"), System.currentTimeMillis());
-                if (update != null && Config.enabled(preferences, Config.HYPERMODES_SLEEP, false)) {
+                if (update != null && Config.sleepSyncEnabled(preferences)) {
                     compareAndSet.invoke(store, context, current, update.toString());
                 }
             });

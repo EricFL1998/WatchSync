@@ -124,10 +124,12 @@
     <string name="wake_up_default">Wake-up alarm</string>
     <string name="watch_dnd_rule">Galaxy Watch DND</string>
     <string name="modes_summary">Sleep, custom modes, automations, and Do Not Disturb</string>
-    <string name="sleep_schedule">Sleep schedule (experimental)</string>
-    <string name="sleep_schedule_summary">Send the Xiaomi bedtime schedule to the watch. Edit it on the phone.</string>
     <string name="hypermodes_sleep">Sleep mode</string>
     <string name="hypermodes_sleep_summary">Sync sleep mode between HyperModes and your Galaxy Watch. For watch controls, enable the HyperModes scope in LSPosed and open HyperModes.</string>
+    <string name="sleep_fallback_summary">HyperModes is not installed; falling back to sending Xiaomi Clock’s bedtime schedule to the watch. Edit it on the phone.</string>
+    <string name="sleep_fallback_clock_build">HyperModes is not installed. Install the original Xiaomi-signed Clock app to fall back to bedtime schedule sync.</string>
+    <string name="sleep_fallback_clock_scope">HyperModes is not installed. Enable Xiaomi Clock in LSPosed to fall back to bedtime schedule sync.</string>
+    <string name="sleep_fallback_waiting">Waiting for Xiaomi Clock’s bedtime schedule</string>
     <string name="hypermodes_modes">Sync modes</string>
     <string name="hypermodes_modes_summary">Sync all HyperModes modes with the stock watch Modes and Routines app through the transport companion, with watch toggle control.</string>
     <string name="hypermodes_modes_unavailable">Custom modes require the matching routines transport companion.</string>
