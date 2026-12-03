@@ -717,6 +717,18 @@ class MainActivity : ComponentActivity() {
                                     if (saved) revision++
                                 },
                             )
+                            val chinaMapSupported = remember(
+                                samsungHealth?.applicationInfo?.sourceDir,
+                                samsungHealth?.lastUpdateTime,
+                            ) {
+                                SamsungHealthChinaMap.hasChinaMapBundle(samsungHealth)
+                            }
+                            Feature(preferences, Config.SHEALTH_CHINA_MAP, getString(R.string.shealth_china_map),
+                                when {
+                                    !shealthReady -> shealthUnavailableSummary
+                                    !chinaMapSupported -> getString(R.string.shealth_china_map_build)
+                                    else -> getString(R.string.shealth_china_map_summary)
+                                }, available = shealthReady && chinaMapSupported)
                             Feature(preferences, Config.SHEALTH_BRIDGE, getString(R.string.shealth_bridge),
                                 if (shealthReady) getString(R.string.shealth_bridge_summary) else shealthUnavailableSummary,
                                 available = shealthReady)
