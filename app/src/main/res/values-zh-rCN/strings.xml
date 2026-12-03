@@ -233,6 +233,7 @@
     <string name="shealth_restart_manual">无法通过 Root 强停，请在应用信息页手动强行停止三星健康。</string>
     <string name="open_wearable">打开 Galaxy Wearable</string>
     <string name="xiaomi_health_app">小米运动健康</string>
+    <string name="xiaomi_health_group_summary">手表连接状态徽标、自动注入健康数据、体脂秤数据写入三星健康。</string>
     <string name="xiaomi_health_scope">请将小米运动健康加入 LSPosed 模块作用域。</string>
     <string name="xiaomi_health_indicator">在小米运动健康中显示手表状态</string>
     <string name="xiaomi_health_indicator_summary">在小米运动健康的设备页显示 Galaxy Wearable 连接状态。</string>

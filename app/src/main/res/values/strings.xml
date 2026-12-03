@@ -235,6 +235,7 @@
     <string name="shealth_restart_manual">Root force-stop unavailable. Force-stop Samsung Health in App info.</string>
     <string name="open_wearable">Open Galaxy Wearable</string>
     <string name="xiaomi_health_app">Xiaomi Health</string>
+    <string name="xiaomi_health_group_summary">Watch status badge, automatic health data insertion, and scale export to Samsung Health.</string>
     <string name="xiaomi_health_scope">Enable Xiaomi Health in the LSPosed module scope.</string>
     <string name="xiaomi_health_indicator">Watch status in Xiaomi Health</string>
     <string name="xiaomi_health_indicator_summary">Show the Galaxy Wearable connection in the Xiaomi Health Devices tab.</string>

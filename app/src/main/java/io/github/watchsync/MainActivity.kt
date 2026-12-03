@@ -645,7 +645,12 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     item("xiaomi_health") {
-                        SettingsGroup(getString(R.string.health_data_section)) {
+                        ExpandableGroup(
+                            R.string.xiaomi_health_app,
+                            getString(R.string.xiaomi_health_group_summary),
+                            expanded,
+                            ::toggleCategory,
+                        ) {
                             ArrowPreference(
                                 title = getString(R.string.xiaomi_health_app),
                                 summary = when {
