@@ -216,7 +216,7 @@
     <string name="shealth_dev_mode_summary">Unlock all FeatureList debug options and bypass developer key verification. Open SetFeatures under Samsung Health → Settings → About.</string>
     <string name="shealth_region">Region spoofing</string>
     <string name="shealth_region_scope">Enable Samsung Health in LSPosed and restart Samsung Health.</string>
-    <string name="shealth_region_summary">Spoof Samsung Health region, locale, SIM/network, and Samsung Account country codes to lift regional limits.</string>
+    <string name="shealth_region_summary">Spoof Samsung Health region, locale, SIM/network, CountryLookup, and China-flavor feature gates to unlock global tabs and features.</string>
     <string name="shealth_region_country">Account region</string>
     <string name="shealth_region_saved">Region saved. Restart Samsung Health to apply.</string>
     <string name="shealth_china_map">Lock China map &amp; location (AMap)</string>

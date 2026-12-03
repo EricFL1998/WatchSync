@@ -3,16 +3,28 @@ package io.github.watchsync;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.telephony.TelephonyManager;
+import android.util.Log;
 import io.github.libxposed.api.XposedInterface;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Region spoofing hooks adapted from SHealth Tweak (MIT). */
+/** Region spoofing and China-flavor unlock hooks adapted from SHealth Tweak (MIT). */
 final class SamsungHealthRegion {
+    private static final String TAG = "WatchSync";
     private static final String FEATURE_MANAGER = "com.samsung.android.app.shealth.config.FeatureManager";
     private static final String ACCOUNT_OPERATION = "com.samsung.android.sdk.healthdata.privileged.AccountOperation";
     private static final String ACCOUNT_UTIL = "com.samsung.android.sdk.healthdata.privileged.util.AccountUtil";
+    private static final String FLAVOR_UTIL = "com.samsung.android.sdk.healthdata.privileged.util.FlavorUtil";
+    private static final String COUNTRY_LOOKUP = "com.samsung.android.sdk.healthdata.privileged.util.CountryLookup";
+    private static final String ACCOUNT_COUNTRY_LOOKUP =
+        "com.samsung.android.sdk.healthdata.privileged.util.AccountCountryLookup";
+    private static final String RECOVERABLE_ACCOUNT_OP =
+        "com.samsung.android.app.shealth.data.recoverable.RecoverableAccountOperationKt";
     private static final String CONTEXT_HOLDER = "com.samsung.android.app.shealth.app.helper.ContextHolder";
     private static final String FEATURE_LIST_PREF = "final_feature_list_pref";
 
@@ -88,13 +100,38 @@ final class SamsungHealthRegion {
             installSystemHooks(module);
         }
 
-        Class<?> regionGate = SamsungHealthDevMode.loadOrNull(loader, "kq3");
-        Method gateMethod = regionGate == null ? null : SamsungHealthDevMode.findMethod(regionGate, "a", Context.class);
-        if (gateMethod != null && gateMethod.getReturnType() == String.class) {
-            module.hook(gateMethod)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(chain -> regionEnabled ? activeCountry.iso2() : chain.proceed());
+        Set<String> hookedMethods = new HashSet<>();
+
+        Class<?> flavorUtil = SamsungHealthDevMode.loadOrNull(loader, FLAVOR_UTIL);
+        hookChinaFlag(module, flavorUtil == null ? null : SamsungHealthDevMode.findMethod(flavorUtil, "isChinaApk"),
+            hookedMethods);
+
+        String sourceDir = context != null && context.getApplicationInfo() != null
+            ? context.getApplicationInfo().sourceDir : null;
+        SamsungHealthDexScanner.Targets discovered = SamsungHealthDexScanner.scanApk(sourceDir);
+        for (SamsungHealthDexScanner.MethodRef ref : discovered.chinaApkChecks) {
+            Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
+            Method method = cls == null ? null : SamsungHealthDevMode.findMethod(cls, ref.methodName);
+            hookChinaFlag(module, method, hookedMethods);
         }
+
+        boolean hookedCscGetter = false;
+        for (SamsungHealthDexScanner.MethodRef ref : discovered.cscCountryGetters) {
+            Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
+            Method method = cls == null ? null : SamsungHealthDevMode.findMethod(cls, ref.methodName, Context.class);
+            if (hookIso2Getter(module, method, hookedMethods)) {
+                hookedCscGetter = true;
+            }
+        }
+        if (!hookedCscGetter) {
+            Class<?> legacyGate = SamsungHealthDevMode.loadOrNull(loader, "kq3");
+            Method legacyMethod = legacyGate == null ? null
+                : SamsungHealthDevMode.findMethod(legacyGate, "a", Context.class);
+            hookIso2Getter(module, legacyMethod, hookedMethods);
+        }
+
+        hookCountryLookup(module, loader, hookedMethods);
+        hookRecoverableAccountCountry(module, loader, hookedMethods);
 
         Class<?> featureManager = SamsungHealthDevMode.loadOrNull(loader, FEATURE_MANAGER);
         Method getStringValue = featureManager == null ? null
@@ -113,11 +150,10 @@ final class SamsungHealthRegion {
         }
 
         Class<?> accountUtil = SamsungHealthDevMode.loadOrNull(loader, ACCOUNT_UTIL);
-        Method isChina = accountUtil == null ? null : SamsungHealthDevMode.findBooleanMethod(accountUtil, "isChina");
-        if (isChina != null) {
-            module.hook(isChina)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(chain -> regionEnabled ? activeCountry.isChina() : chain.proceed());
+        if (accountUtil != null) {
+            for (Method method : SamsungHealthBridge.findOverloads(accountUtil, "isChina", true)) {
+                hookChinaFlag(module, method, hookedMethods);
+            }
         }
 
         Class<?> accountOperation = SamsungHealthDevMode.loadOrNull(loader, ACCOUNT_OPERATION);
@@ -128,9 +164,91 @@ final class SamsungHealthRegion {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> regionEnabled ? true : chain.proceed());
         }
+        Method validSync = accountOperation == null ? null
+            : SamsungHealthDevMode.findMethod(accountOperation, "isValidSync", String.class);
+        if (validSync != null && validSync.getReturnType() == boolean.class) {
+            module.hook(validSync)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> regionEnabled ? Boolean.TRUE : chain.proceed());
+        }
 
         if (regionEnabled) {
+            clearCountryLookupCache(loader);
             writeFeaturePrefAsync(loader, context, activeCountry);
+        }
+
+        logInfo("installed region hooks: flavor=" + discovered.chinaApkChecks.size()
+            + " csc=" + discovered.cscCountryGetters.size()
+            + " total=" + hookedMethods.size());
+    }
+
+    private static void hookCountryLookup(WatchModule module, ClassLoader loader, Set<String> hooked) {
+        Class<?> lookup = SamsungHealthDevMode.loadOrNull(loader, COUNTRY_LOOKUP);
+        if (lookup != null) {
+            hookIso2Getter(module, SamsungHealthDevMode.findMethod(lookup, "getAccountCountryCode", Context.class),
+                hooked);
+            hookIso2Getter(module, SamsungHealthDevMode.findMethod(lookup, "getCountryCode", Context.class), hooked);
+            hookIso2Getter(module, SamsungHealthDevMode.findMethod(lookup, "getCountryIso"), hooked);
+        }
+        Class<?> accountLookup = SamsungHealthDevMode.loadOrNull(loader, ACCOUNT_COUNTRY_LOOKUP);
+        if (accountLookup != null) {
+            hookIso2Getter(module, SamsungHealthDevMode.findMethod(accountLookup, "getCountryCode", Context.class),
+                hooked);
+        }
+    }
+
+    private static void hookRecoverableAccountCountry(WatchModule module, ClassLoader loader, Set<String> hooked) {
+        Class<?> recoverable = SamsungHealthDevMode.loadOrNull(loader, RECOVERABLE_ACCOUNT_OP);
+        if (recoverable == null) return;
+        for (Method method : recoverable.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers())) continue;
+            if (method.getReturnType() != String.class) continue;
+            Class<?>[] params = method.getParameterTypes();
+            if (params.length == 1 && params[0] == Context.class) {
+                hookIso2Getter(module, method, hooked);
+            }
+        }
+    }
+
+    private static boolean hookChinaFlag(WatchModule module, Method method, Set<String> hooked) {
+        if (method == null) return false;
+        Class<?> ret = method.getReturnType();
+        if (ret != boolean.class && ret != Boolean.class) return false;
+        String key = methodKey(method);
+        if (!hooked.add(key)) return false;
+        module.hook(method)
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(chain -> regionEnabled ? activeCountry.isChina() : chain.proceed());
+        return true;
+    }
+
+    private static boolean hookIso2Getter(WatchModule module, Method method, Set<String> hooked) {
+        if (method == null || method.getReturnType() != String.class) return false;
+        String key = methodKey(method);
+        if (!hooked.add(key)) return false;
+        module.hook(method)
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(chain -> regionEnabled ? activeCountry.iso2() : chain.proceed());
+        return true;
+    }
+
+    private static String methodKey(Method method) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(method.getDeclaringClass().getName()).append('#').append(method.getName()).append('(');
+        for (Class<?> param : method.getParameterTypes()) {
+            sb.append(param.getName()).append(',');
+        }
+        return sb.append(')').toString();
+    }
+
+    private static void clearCountryLookupCache(ClassLoader loader) {
+        try {
+            Class<?> lookup = SamsungHealthDevMode.loadOrNull(loader, COUNTRY_LOOKUP);
+            if (lookup == null) return;
+            Field field = lookup.getDeclaredField("sCountryCode");
+            field.setAccessible(true);
+            field.set(null, null);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -166,6 +284,7 @@ final class SamsungHealthRegion {
             refreshState(shared);
             if (regionEnabled) {
                 installSystemHooks(module);
+                clearCountryLookupCache(loader);
                 writeFeaturePrefAsync(loader, context, activeCountry);
             }
         };
@@ -227,6 +346,13 @@ final class SamsungHealthRegion {
             return true;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static void logInfo(String msg) {
+        try {
+            Log.i(TAG, "[SHealthRegion] " + msg);
+        } catch (Throwable ignored) {
         }
     }
 }

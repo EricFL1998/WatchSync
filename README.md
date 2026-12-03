@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.12**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.13**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -118,7 +118,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 **健康 → 三星健康增强**（默认折叠，点击展开）包含 SHM Unlocker、完整集成的 SHealth Tweak 功能（**开发者模式**、**地区伪装**）、**锁定国内地图与定位（高德）**、**健康服务桥接（SH Bridge）** 与 **应用并重启三星健康**。在 LSPosed 中勾选 `com.sec.android.app.shealth`（需三星原厂签名）即可启用：
 
 - **开发者模式**：解锁 `FeatureList` 全部调试功能，绕过 `FeatureSettingOn` / `CscManagerOn` 与开发者密钥验证；可在三星健康「设置 → 关于三星健康 → SetFeatures」中打开调试列表。
-- **地区伪装**：覆盖 CSC、MCC、三星账号二/三位地区码、`Locale`、`TelephonyManager`、地区判断与国行合规判断，并同步写入 `final_feature_list_pref`。支持 12 个地区切换与一键应用重启。
+- **地区伪装**：覆盖 CSC、MCC、三星账号二/三位地区码、`CountryLookup`、`AccountCountryLookup`、`Locale`、`TelephonyManager`、国行合规与同步校验，并通过跨版本 DEX 特征扫描自动解除国行版全部 `isChinaApk` 风味功能锁与 `SHEALTH#CSCUtils` 限制（使国行版切换至海外地区后也能解锁海外标签、冥想、心脏健康、血压趋势、PHR、睡眠教练等功能），同步写入 `final_feature_list_pref`。支持 12 个地区切换与一键应用重启。
 - **锁定国内地图与定位（高德）**：面向内置高德地图与高德 APS 定位 SDK 的三星健康国行版（如 `7.1.4.004`）。开启地区伪装切往海外地区时，拦截运动/地图链路的 `GoogleApiAvailability` 检测（放行 FCM 推送与 Wear OS），同时锁定高德地图/定位隐私合规与国行模式，使运动地图、日常活动地图、GCJ-02 轨迹纠偏与系统/国内定位服务继续正常工作；在无高德 SDK 的国际版上自动跳过。
 - **健康服务桥接（SH Bridge）**：在三星健康进程内放行 Health SDK 合作方签名、策略与同意校验（`SdkPolicyManager` 与 `AbstractUserPermissionManager`），让国行「健康服务」（`com.samsung.android.swsportplugin`）的微信运动同步、餐食扫描写入等在国际版三星健康 7.x 上恢复使用。注意：该开关开启后会一并放行三星健康内走同一 SDK 的第三方合作方应用。
 
