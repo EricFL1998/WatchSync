@@ -80,7 +80,7 @@ final class ReminderBridge {
         Object synchronizer = Reflect.invoke(Reflect.field(syncClass, "Companion").get(null), "getInstance", NONE);
         Method post = Reflect.method(syncClass, "post", Runnable.class);
         Method refreshPhone = Reflect.method(syncClass, "requestSyncWithPhoneApp", Context.class);
-        Method refreshWatch = Reflect.method(syncClass, "requestSyncWithWReminder", Context.class);
+        Method requestWatchSync = Reflect.method(syncClass, "requestSyncWithWReminder", Context.class);
         Method factory = Reflect.method(type(loader, "data.injection.Injection"), "provideRemoteRepository", Context.class);
 
         // Install guards before making the alternate repository visible.
@@ -129,8 +129,8 @@ final class ReminderBridge {
             post.invoke(synchronizer, (Runnable) () -> WatchModule.safely("request native reminder sync", () -> {
                 if (factory.invoke(null, app) != repository) return;
                 refreshPhone.invoke(synchronizer, app);
-                watchRefreshPending.set(false);
-                refreshWatch.invoke(synchronizer, app);
+                watchRefreshPending.set(true);
+                refreshWatch(requestWatchSync, synchronizer);
             }));
         });
         Runnable schedule = () -> {
@@ -163,12 +163,22 @@ final class ReminderBridge {
                             return;
                         }
                         refreshPhone.invoke(synchronizer, app);
-                        if (watchRefreshPending.getAndSet(false)) refreshWatch.invoke(synchronizer, app);
+                        refreshWatch(requestWatchSync, synchronizer);
                     })));
                 main.postDelayed(this, 45_000);
             }
         }, 45_000);
         schedule.run();
+    }
+
+    private void refreshWatch(Method request, Object synchronizer) throws ReflectiveOperationException {
+        if (!watchRefreshPending.getAndSet(false)) return;
+        try {
+            request.invoke(synchronizer, app);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failed) {
+            watchRefreshPending.set(true);
+            throw failed;
+        }
     }
 
     private synchronized void merge(Object companion) throws Exception {
@@ -215,27 +225,37 @@ final class ReminderBridge {
                     links.putLong(key, id);
                 } else if (!localDeleted && remoteVersion > local.getLong("modified")) {
                     if (writable && SystemClock.elapsedRealtime() < stopBy) {
-                        WatchTodo source = peerDeleted ? null : readWatch(companion, key);
-                        Bundle incoming = peerDeleted ? new Bundle() : source == null ? null : source.row();
+                        WatchTodo source = peerDeleted ? null : unchangedWatchCopy(companion, peer);
+                        Bundle incoming = source != null ? source.row() : null;
+                        if (peerDeleted && sameWatchRevision(peer, findWatchReminder(companion, key))) {
+                            incoming = new Bundle();
+                        }
                         if (incoming != null) {
                             incoming.putString("op", peerDeleted ? "delete" : "update");
                             incoming.putString("key", key);
                             incoming.putLong("id", local.getLong("id"));
                             incoming.putLong("version", local.getLong("version"));
                             incoming.putLong("modified", remoteVersion);
-                            Bundle written = exchange(NotesTodos.WRITE, incoming);
+                            Bundle written = writeNotes(snapshot.namespace(), incoming);
                             if (written != null && !written.getBoolean("deleted")) {
                                 publish.add(toReminder(written, source == null ? null : source.reminder()));
                             }
                         }
                     }
                 } else if (localDeleted && peer != null && !peerDeleted && local.getLong("modified") > remoteVersion) {
-                    if (readWatch(companion, key) != null) delete.add(key);
+                    if (unchangedWatchCopy(companion, peer) != null) delete.add(key);
                 } else if (!localDeleted && (peer == null || local.getLong("modified") > remoteVersion)) {
-                    WatchTodo source = peer == null || peerDeleted ? null : readWatch(companion, key);
+                    WatchTodo source = peer == null || peerDeleted ? null : unchangedWatchCopy(companion, peer);
                     if (peer == null || peerDeleted || source != null) {
                         publish.add(toReminder(local, source == null ? null : source.reminder()));
                         links.putLong(key, local.getLong("id"));
+                    }
+                } else if (!localDeleted && peer != null && !peerDeleted && !peer.synced()
+                        && SystemClock.elapsedRealtime() < stopBy) {
+                    WatchTodo source = unchangedWatchCopy(companion, peer);
+                    if (source != null && TodoPolicy.acknowledgeWatchChange(local.getLong("modified"),
+                            peer, content(local), content(source.row()))) {
+                        publish.add(toReminder(local, source.reminder()));
                     }
                 }
                 if (retired && peer != null && !peerDeleted) links.remove(retiredKey(key));
@@ -263,28 +283,33 @@ final class ReminderBridge {
                 }
                 if (!writable || peer.synced() || snapshot.aliases().contains(key)
                         || SystemClock.elapsedRealtime() >= stopBy) continue;
-                WatchTodo source = readWatch(companion, key);
+                WatchTodo source = unchangedWatchCopy(companion, peer);
                 if (source == null) continue;
                 Bundle incoming = source.row();
                 incoming.putString("op", "create");
                 incoming.putString("key", key);
                 incoming.putLong("modified", peer.modified());
-                Bundle written = exchange(NotesTodos.WRITE, incoming);
+                Bundle written = writeNotes(snapshot.namespace(), incoming);
                 if (written != null) {
                     links.putLong(key, written.getLong("id"));
                     if (!written.getBoolean("deleted")) publish.add(toReminder(written, source.reminder()));
                 }
             }
             if (!Config.enabled(options, Config.TODOS, false)) return;
-            if (!publish.isEmpty()) Reflect.invoke(companion, "insertFromPReminder", LIST, publish);
+            if (!publish.isEmpty()) {
+                Reflect.invoke(companion, "insertFromPReminder", LIST, publish);
+                watchRefreshPending.set(true);
+            }
             if (!scopeRetractions.isEmpty()) {
                 // The Samsung tombstone carries a new modification time and looks like a watch delete on reentry.
                 SharedPreferences.Editor retired = linkedRows.edit();
                 scopeRetractions.forEach((key, id) -> retired.putLong(retiredKey(key), id));
                 if (retired.commit()) delete.addAll(scopeRetractions.keySet());
             }
-            if (!delete.isEmpty()) Reflect.invoke(companion, "deleteFromPhoneReminder", LIST, delete);
-            if (!publish.isEmpty() || !delete.isEmpty()) watchRefreshPending.set(true);
+            if (!delete.isEmpty()) {
+                Reflect.invoke(companion, "deleteFromPhoneReminder", LIST, delete);
+                watchRefreshPending.set(true);
+            }
             links.apply();
             succeeded = true;
         } finally {
@@ -299,6 +324,11 @@ final class ReminderBridge {
         Bundle result = exchange(NotesTodos.VERIFY, request);
         return result != null && namespace.equals(result.getString("namespace"))
             && expected.name().equals(result.getString("state"));
+    }
+
+    private Bundle writeNotes(String namespace, Bundle request) {
+        request.putString("namespace", namespace);
+        return exchange(NotesTodos.WRITE, request);
     }
 
     private static String retiredKey(String key) { return "retired:" + key; }
@@ -318,10 +348,14 @@ final class ReminderBridge {
     }
 
     private WatchTodo unchangedWatchCopy(Object companion, TodoPolicy.SyncStamp peer) throws Exception {
-        WatchTodo read = readWatch(companion, peer.key());
-        if (read == null || peer.modified() != (Long) Reflect.invoke(read.reminder(), "getModifiedTime", NONE)
-                || peer.synced() != ((Integer) Reflect.invoke(read.reminder(), "getSynced", NONE) == 1)) return null;
-        return read;
+        Object current = findWatchReminder(companion, peer.key());
+        return sameWatchRevision(peer, current) ? watchTodo(current) : null;
+    }
+
+    private static boolean sameWatchRevision(TodoPolicy.SyncStamp peer, Object current) throws Exception {
+        return current != null && peer.modified() == (Long) Reflect.invoke(current, "getModifiedTime", NONE)
+            && peer.deleted() == ((Integer) Reflect.invoke(current, "getDeleted", NONE) != 0)
+            && peer.synced() == ((Integer) Reflect.invoke(current, "getSynced", NONE) == 1);
     }
 
     private static boolean unadornedWatchCopy(Object reminder) throws Exception {
@@ -346,12 +380,20 @@ final class ReminderBridge {
     }
 
     private WatchTodo readWatch(Object companion, String key) throws Exception {
+        Object item = findWatchReminder(companion, key);
+        return item == null ? null : watchTodo(item);
+    }
+
+    private Object findWatchReminder(Object companion, String key) throws Exception {
         Object records = Reflect.invoke(companion, "getReminder", LIST, List.of(key));
         if (!(records instanceof List<?> list) || list.size() != 1) return null;
         Object item = list.get(0);
+        return key.equals(Reflect.invoke(item, "getUuid", NONE)) ? item : null;
+    }
+
+    private WatchTodo watchTodo(Object item) throws Exception {
         int eventType = (Integer) Reflect.invoke(item, "getEventType", NONE);
-        if (!key.equals(Reflect.invoke(item, "getUuid", NONE))
-                || (Integer) Reflect.invoke(item, "getDeleted", NONE) != 0
+        if ((Integer) Reflect.invoke(item, "getDeleted", NONE) != 0
                 || (Integer) Reflect.invoke(item, "getGroupType", NONE) != 0
                 || eventType < 0 || eventType > 1
                 || (Integer) Reflect.invoke(item, "getRepeatType", NONE) != 0

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -254,20 +255,21 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
     }
 
     private List<Row> sleep(Set<String> devices, long start, long end) throws Exception {
-        var stages = new HashMap<SleepKey, List<Stage>>();
+        var stages = new HashMap<SleepKey, Set<Stage>>();
         reads.measurements(DATA + "sleep_stage", null, devices, start, end, List.of("sleep_id", "stage"), (record, window) -> {
             String id = record.text("sleep_id");
             if (id == null) return;
             int stage = HealthSamples.samsungSleepStage(record.number("stage").intValue());
             if (stage < 0) return;
-            var stageList = stages.computeIfAbsent(new SleepKey(window.device, id), ignored -> new ArrayList<>());
+            var stageList = stages.computeIfAbsent(new SleepKey(window.device, id), ignored -> new LinkedHashSet<>());
             if (stageList.size() <= 256) stageList.add(new Stage(window.start, window.end, stage));
         });
         var output = new LinkedHashMap<Long, Row>();
         reads.measurements("com.samsung.shealth.sleep", DATA + "sleep", devices, start, end, List.of("datauuid"), (record, window) -> {
-            var contained = stages.get(new SleepKey(window.device, record.text("datauuid")));
-            if (contained != null && HealthSamples.sleep(window.start, window.end, window.offset, contained) != null) {
-                output.put(window.end, new Row(Metric.SLEEP, window.start, window.end, window.offset, 0, List.copyOf(contained)));
+            var collected = stages.get(new SleepKey(window.device, record.text("datauuid")));
+            var contained = collected == null ? List.<Stage>of() : List.copyOf(collected);
+            if (HealthSamples.sleep(window.start, window.end, window.offset, contained) != null) {
+                output.put(window.end, new Row(Metric.SLEEP, window.start, window.end, window.offset, 0, contained));
             }
         });
         return List.copyOf(output.values());

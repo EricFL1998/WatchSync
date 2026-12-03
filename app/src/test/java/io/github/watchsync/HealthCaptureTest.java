@@ -37,4 +37,35 @@ public class HealthCaptureTest {
         assertFalse(capture.append(0, List.of(stale)));
         assertTrue(capture.append(0, List.of(HEART)));
     }
+
+    @Test public void failedRecordsDoNotBlockLaterPages() {
+        var delivery = new HealthCapture.Delivery();
+        assertEquals(4, delivery.end(4));
+        delivery.acknowledge(4, false, 0);
+        assertEquals(2, delivery.end(4));
+        delivery.acknowledge(4, false, 0);
+        assertEquals(1, delivery.end(4));
+
+        delivery.acknowledge(4, false, 0);
+        delivery.acknowledge(4, false, 0);
+        assertEquals(0, delivery.cursor());
+        delivery.acknowledge(4, false, 0);
+        assertEquals(1, delivery.cursor());
+        assertEquals(1, delivery.failed());
+        assertEquals(4, delivery.end(4));
+
+        delivery.acknowledge(4, true, 3);
+        assertEquals(4, delivery.cursor());
+        assertEquals(3, delivery.written());
+    }
+
+    @Test public void countsSuccessfulWritesBeforeAPageFailure() {
+        var delivery = new HealthCapture.Delivery();
+        delivery.acknowledge(4, false, 1);
+        delivery.acknowledge(4, true, 1);
+        delivery.acknowledge(4, true, 2);
+        assertEquals(4, delivery.cursor());
+        assertEquals(4, delivery.written());
+        assertEquals(0, delivery.failed());
+    }
 }

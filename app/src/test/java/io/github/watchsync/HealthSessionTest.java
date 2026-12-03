@@ -42,13 +42,23 @@ public final class HealthSessionTest {
         session.record(true, SOURCE, 0);
         session.record(false, TARGET, 0);
         assertTrue(session.approves(0));
-        session.record(false, TARGET, 70_000);
+        assertTrue(session.record(false, TARGET, 70_000));
         assertFalse(session.approves(70_000));
         assertEquals("account_unavailable", session.waiting(70_000));
-        session.record(true, SOURCE, 70_001);
+        assertTrue(session.record(true, SOURCE, 70_001));
         assertTrue(session.approves(70_001));
         session.record(true, null, 70_002);
         assertFalse(session.approves(70_002));
+    }
+
+    @Test public void regularHeartbeatsDoNotInvalidatePendingWork() {
+        var session = new HealthSession(preferences(), "pair");
+        assertTrue(session.record(true, SOURCE, 0));
+        assertTrue(session.record(false, TARGET, 0));
+        assertFalse(session.record(true, SOURCE, 60_000));
+        assertFalse(session.record(false, TARGET, 60_000));
+        assertFalse(session.record(true, SOURCE, 120_000));
+        assertFalse(session.record(false, TARGET, 120_000));
     }
 
     private static SharedPreferences preferences() {

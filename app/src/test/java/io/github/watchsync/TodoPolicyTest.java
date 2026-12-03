@@ -45,7 +45,23 @@ public class TodoPolicyTest {
             "notes-a", "notes-b", 7, Set.of(8L), Set.of(8L)));
         assertEquals(TodoPolicy.SourceState.UNVERIFIED, TodoPolicy.linkedSource(
             "notes-a", "notes-a", 7, null, Set.of()));
-        assertTrue(TodoPolicy.SourceState.MISSING.retract(false));
+        assertTrue(TodoPolicy.SourceState.MISSING.retract(true));
+        assertFalse(TodoPolicy.SourceState.MISSING.retract(false));
+    }
+
+    @Test public void interruptedWatchWriteCanBeAcknowledgedWithoutOverwritingDivergentContents() {
+        String key = "3f7f3079-9bde-424b-9d3a-cf0252f2428c";
+        var stored = new TodoPolicy.Content("Collect glasses", 190L, true, 150L);
+        var peer = new TodoPolicy.SyncStamp(key, 160L, false, false);
+
+        assertTrue(TodoPolicy.acknowledgeWatchChange(160L, peer, stored, stored));
+        assertFalse(TodoPolicy.acknowledgeWatchChange(159L, peer, stored, stored));
+        assertFalse(TodoPolicy.acknowledgeWatchChange(160L, peer, stored,
+            new TodoPolicy.Content("Collect glasses", 190L, false, 0L)));
+        assertFalse(TodoPolicy.acknowledgeWatchChange(160L, new TodoPolicy.SyncStamp(key, 160L, true, false),
+            stored, stored));
+        assertFalse(TodoPolicy.acknowledgeWatchChange(160L, new TodoPolicy.SyncStamp(key, 160L, false, true),
+            stored, stored));
     }
 
     @Test public void scopeExitRetractsOnlySyncedCopiesAndNeverDeletesPhoneOnReentry() {

@@ -36,8 +36,10 @@ public class BedtimeScheduleTest {
 
         SharedPreferences legacyOnly = fakePrefs(Map.of(
             Config.SyncCategory.MODES.key, true,
+            Config.HYPERMODES_SLEEP, false,
             Config.SLEEP_SCHEDULE, true
         ));
+        assertTrue(Config.sleepSyncSelected(legacyOnly));
         assertTrue(Config.sleepSyncEnabled(legacyOnly));
         assertEquals(Config.SleepSyncBackend.CLOCK_SCHEDULE, Config.sleepSyncBackend(legacyOnly, false));
         assertEquals(Config.SleepSyncBackend.HYPERMODES, Config.sleepSyncBackend(legacyOnly, true));
@@ -55,6 +57,7 @@ public class BedtimeScheduleTest {
             Config.HYPERMODES_SLEEP, true,
             Config.SLEEP_SCHEDULE, true
         ));
+        assertTrue(Config.sleepSyncSelected(modesPaused));
         assertFalse(Config.sleepSyncEnabled(modesPaused));
         assertEquals(Config.SleepSyncBackend.DISABLED, Config.sleepSyncBackend(modesPaused, true));
         assertEquals(Config.SleepSyncBackend.DISABLED, Config.sleepSyncBackend(modesPaused, false));

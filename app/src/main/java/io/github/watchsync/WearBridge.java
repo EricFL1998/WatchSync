@@ -295,7 +295,7 @@ final class WearBridge {
         if (current != null && session < current.session()) return;
         if (current != null && session > current.session()) stopAlarmAlert();
         long issued = event.optLong("issued", stamp);
-        if (!recent(issued, 25_000)) return;
+        if (!recent(issued, NotificationPolicy.CLOCK_ALERT_MAX_AGE_MS)) return;
         JSONObject row = event.optJSONObject("row");
         String alarm = row != null ? alarmJson(row).toString() : sentPayloads.get(id);
         if (alarm == null || !AlarmIdentity.owns(id)) return;
@@ -310,7 +310,12 @@ final class WearBridge {
             String payload = new JSONObject().put("alarmItem", new JSONObject(alarm))
                 .put("wearingState", wearing).toString();
             if (clockStops.recordRecipient(ALARM_STOP, session, issued, id, node)) {
-                WatchModule.safely("send native alarm alert", () -> sendTo(node, "/c_alarm/started", payload));
+                WatchModule.safely("send native alarm alert", () -> {
+                    sendTo(node, "/c_alarm/started", payload);
+                    if (wearing && connected.size() == 1) {
+                        markClockAlertSubmitted(NotificationPolicy.ClockAlert.RING, event, session);
+                    }
+                });
             }
         }
     }
@@ -340,7 +345,7 @@ final class WearBridge {
         if (current != null && session < current.session()) return;
         if (current != null && session > current.session()) stopTimerAlert();
         long issued = event.optLong("issued", stamp);
-        if (!recent(issued, 25_000)) return;
+        if (!recent(issued, NotificationPolicy.CLOCK_ALERT_MAX_AGE_MS)) return;
         flushClockStops();
         Object policy = notificationSettings("timer.model.TimerNotificationSettings");
         Set<String> connected = nodes();
@@ -353,9 +358,21 @@ final class WearBridge {
                 .put("onGoingTimerName", event.getString("label")).put("currentTime", issued)
                 .put("completedTimers", 1).put("wearingState", wearing).toString();
             if (clockStops.recordRecipient(TIMER_STOP, session, issued, -1, node)) {
-                WatchModule.safely("send native timer alert", () -> sendTo(node, "/c_timer/started", payload));
+                WatchModule.safely("send native timer alert", () -> {
+                    sendTo(node, "/c_timer/started", payload);
+                    if (wearing && connected.size() == 1) {
+                        markClockAlertSubmitted(NotificationPolicy.ClockAlert.TIMER, event, session);
+                    }
+                });
             }
         }
+    }
+
+    private void markClockAlertSubmitted(NotificationPolicy.ClockAlert alert, JSONObject event, long session) {
+        if (!event.has("mirror_key")) return;
+        Bundle submission = new Bundle();
+        submission.putLong("session", session);
+        SyncProvider.call(context, "clock_alert_delivered", alert.key, submission);
     }
 
     private void stopTimerAlert() throws Exception {

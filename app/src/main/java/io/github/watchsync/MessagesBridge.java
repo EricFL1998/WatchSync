@@ -44,10 +44,24 @@ final class MessagesBridge {
                 field.setBoolean(null, previous);
             }
         });
-        Class<?> sms = Reflect.type(loader,
-            "com.samsung.android.companionapps.message.dbutil.telephony.TelephonyDbSms");
-        module.hook(Reflect.method(sms, "getSmsProjection")).intercept(chain ->
-            nativeReady(context, prefs) ? NativeAlertPolicy.smsColumns() : chain.proceed());
+        // Samsung asks for sim_slot and other columns Xiaomi's provider does not have.
+        // Query the columns it does have, then hand back a cursor with the missing ones filled in.
+        Class<?> wrapper = Reflect.type(loader,
+            "com.samsung.android.companionapps.message.common.SqliteWrapper");
+        module.hook(Reflect.method(wrapper, "query", android.content.Context.class, android.net.Uri.class,
+            String[].class, String.class, String[].class, String.class)).intercept(chain -> {
+            if (!nativeReady(context, prefs)) return chain.proceed();
+            android.net.Uri uri = (android.net.Uri) chain.getArg(1);
+            if (uri == null || !"sms".equals(uri.getAuthority())) return chain.proceed();
+            String[] asked = (String[]) chain.getArg(2);
+            if (asked == null || asked.length == 0) return chain.proceed();
+            String[] translated = NativeAlertPolicy.queryColumns(asked);
+            if (java.util.Arrays.equals(asked, translated)) return chain.proceed();
+            Object[] args = chain.getArgs().toArray();
+            args[2] = translated;
+            Object cursor = chain.proceed(args);
+            return cursor instanceof android.database.Cursor source ? new SmsColumnCursor(source, asked) : cursor;
+        });
         var handler = new Handler(Looper.getMainLooper());
         var refresh = (Runnable) () -> WatchModule.safely("refresh watch SMS capability",
             () -> sendDefaults.invoke(instance.invoke(null, context)));

@@ -100,7 +100,8 @@ internal object PairingSetup {
         }
         if (enabled(Config.RECORDINGS)) add(PairingPolicy.Access.RECORDINGS)
         if (enabled(Config.DND)) add(PairingPolicy.Access.DND)
-        if (enabled(Config.MSG, true) || enabled(Config.CALENDAR, true) ||
+        val clockAlerts = enabled(Config.TIMERS) || (enabled(Config.ALARMS) && enabled(Config.RING))
+        if (clockAlerts || enabled(Config.MSG, true) || enabled(Config.CALENDAR, true) ||
             enabled(Config.NOTES, true)) add(PairingPolicy.Access.NOTIFICATION_LISTENER)
     }
 

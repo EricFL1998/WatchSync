@@ -235,6 +235,16 @@ public final class WatchModule extends XposedModule {
                 return result;
             });
         });
+        safely("clock ringing notification identity", () -> {
+            Class<?> alarm = Reflect.type(loader, "com.android.deskclock.Alarm");
+            Class<?> service = Reflect.type(loader, "com.android.deskclock.alarm.alert.AlarmService");
+            hook(Reflect.method(service, "showForegroundNotification", alarm)).intercept(chain -> {
+                long startedAt = System.currentTimeMillis();
+                Object result = chain.proceed();
+                clock.clockNotificationPosted(chain.getArg(0), startedAt);
+                return result;
+            });
+        });
         safely("bedtime settings hook", () -> {
             Class<?> bedtime = Reflect.type(loader, "com.android.deskclock.alarm.bedtime.BedtimeUtil");
             for (Method method : bedtime.getDeclaredMethods()) {
@@ -355,21 +365,22 @@ public final class WatchModule extends XposedModule {
             if (postedHooked == 0) {
                 throw new NoSuchMethodException("CompanionNotificationListenerService.onNotificationPosted");
             }
-            int activeHooked = hookActiveNotifications(listener, app, prefs);
+            int activeHooked = hookActiveNotifications(listener, listener, app, prefs);
             if (activeHooked == 0) {
-                hookActiveNotifications(NotificationListenerService.class, app, prefs);
+                hookActiveNotifications(NotificationListenerService.class, listener, app, prefs);
             }
         });
     }
 
-    private int hookActiveNotifications(Class<?> owner, Context app, SharedPreferences prefs) {
+    private int hookActiveNotifications(Class<?> owner, Class<?> listener, Context app, SharedPreferences prefs) {
         int hooked = 0;
         for (Method method : owner.getDeclaredMethods()) {
             if (!method.getName().equals("getActiveNotifications") ||
                     method.getReturnType() != StatusBarNotification[].class) continue;
             hook(method).intercept(chain -> {
                 Object result = chain.proceed();
-                if (!(result instanceof StatusBarNotification[] current)) return result;
+                if (!listener.isInstance(chain.getThisObject())
+                        || !(result instanceof StatusBarNotification[] current)) return result;
                 return java.util.Arrays.stream(current)
                     .filter(item -> allowsNotification(app, item, prefs))
                     .toArray(StatusBarNotification[]::new);
@@ -395,7 +406,18 @@ public final class WatchModule extends XposedModule {
     }
 
     private boolean allowsNotification(Context app, StatusBarNotification notification, SharedPreferences prefs) {
-        return NotificationPolicy.allows(notification, NotificationPolicy.RuntimeState.of(app), prefs);
+        return NotificationPolicy.allows(notification, prefs, alert -> {
+            try {
+                if (Config.info(app, Config.SAMSUNG_CLOCK) != null) return false;
+                android.os.Bundle identity = new android.os.Bundle();
+                identity.putString("mirror_key", notification.getKey());
+                identity.putLong("mirror_post", notification.getPostTime());
+                android.os.Bundle receipt = SyncProvider.call(app, "clock_alert_has_delivery", alert.key, identity);
+                return receipt != null && receipt.getBoolean("submitted");
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
+        });
     }
 
     void keepPreferenceListener(SharedPreferences prefs, SharedPreferences.OnSharedPreferenceChangeListener listener) {

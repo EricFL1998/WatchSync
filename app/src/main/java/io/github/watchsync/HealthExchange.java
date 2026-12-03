@@ -33,10 +33,9 @@ final class HealthExchange {
     private long validUntil;
     private boolean partial;
     private int enabledMask;
-    private int cursor;
-    private int written;
     private String status = "waiting";
     private HealthCapture capture;
+    private HealthCapture.Delivery delivery = new HealthCapture.Delivery();
     private List<Row> rows = List.of();
 
     HealthExchange(SharedPreferences state, Runnable wakeSource, Runnable wakeTarget) {
@@ -195,36 +194,37 @@ final class HealthExchange {
     synchronized Bundle pending(String identity) {
         discardExpired(SystemClock.elapsedRealtime());
         signalSource();
+        int cursor = delivery.cursor();
         if (rows.isEmpty() || !validate(generation, cursor, identity)) return Bundle.EMPTY;
-        int end = Math.min(cursor + HealthCapture.PAGE_SIZE, rows.size());
+        int end = delivery.end(rows.size());
         var page = new ArrayList<Bundle>();
         for (Row row : rows.subList(cursor, end)) page.add(encode(row));
         Bundle result = new Bundle();
         result.putLong("generation", generation);
         result.putInt("cursor", cursor);
+        result.putInt("attempt", delivery.attempt());
         result.putParcelableArrayList("page", page);
         return result;
     }
 
     synchronized boolean validate(long target, int position, String identity) {
         long now = SystemClock.elapsedRealtime();
-        return !rows.isEmpty() && generation == target && cursor == position
+        return !rows.isEmpty() && generation == target && delivery.cursor() == position
             && now < validUntil && enabledMask != 0 && session.matches(false, identity, now);
     }
 
     synchronized void acknowledge(Bundle page) {
-        if (page == null || !validate(page.getLong("generation"), page.getInt("cursor"), page.getString("session"))) return;
-        if (!page.getBoolean("success")) {
-            status = "destination_error";
-            return;
-        }
-        int end = Math.min(cursor + HealthCapture.PAGE_SIZE, rows.size());
-        written += Math.max(0, Math.min(end - cursor, page.getInt("written")));
-        cursor = end;
-        if (cursor == rows.size()) {
-            status = partial ? "written_partial" : "written";
+        if (page == null || page.getInt("attempt", -1) != delivery.attempt()
+                || !validate(page.getLong("generation"), page.getInt("cursor"), page.getString("session"))) return;
+        boolean success = page.getBoolean("success");
+        delivery.acknowledge(rows.size(), success, page.getInt("written"));
+        if (delivery.cursor() == rows.size()) {
+            if (delivery.failed() == rows.size()) status = "destination_error";
+            else status = partial || delivery.failed() != 0 ? "written_partial" : "written";
             rows = List.of();
             signalSource();
+        } else {
+            status = success ? "pending" : "destination_error";
         }
     }
 
@@ -232,7 +232,7 @@ final class HealthExchange {
         Bundle result = new Bundle();
         long now = SystemClock.elapsedRealtime();
         result.putString("status", enabledMask != 0 && !session.approves(now) ? session.waiting(now) : status);
-        result.putInt("written", written);
+        result.putInt("written", delivery.written());
         return result;
     }
 
@@ -241,8 +241,7 @@ final class HealthExchange {
         scanUntil = 0;
         capture = null;
         validUntil = 0;
-        cursor = 0;
-        written = 0;
+        delivery = new HealthCapture.Delivery();
         rows = List.of();
     }
 
@@ -273,7 +272,10 @@ final class HealthExchange {
         long[] raw = packet.getLongArray("stages");
         if (raw != null) {
             if (raw.length % 3 != 0 || raw.length > 768) throw new IllegalArgumentException("Invalid sleep stage list");
-            for (int i = 0; i < raw.length; i += 3) stages.add(new Stage(raw[i], raw[i+1], Math.toIntExact(raw[i+2])));
+            for (int i = 0; i < raw.length; i += 3) {
+                if (!HealthSamples.validStage(raw[i + 2])) throw new IllegalArgumentException("Invalid sleep stage");
+                stages.add(new Stage(raw[i], raw[i + 1], (int) raw[i + 2]));
+            }
         }
         return new Row(Metric.values()[type], packet.getLong("time"), packet.getLong("end"), packet.getInt("offset"),
             packet.getDouble("value"), List.copyOf(stages));

@@ -39,7 +39,7 @@
     <string name="native_sms_summary">Use Xiaomi Messages with Samsung Messages on the watch. New texts alert in the watch Messages app.</string>
     <string name="native_sms_setup">Use Xiaomi Messages as default and grant the plugin SMS permissions.</string>
     <string name="mirrored_messages">Mirrored message alerts</string>
-    <string name="mirrored_messages_summary">Forward selected messaging notifications through Galaxy Wearable. Xiaomi Messages is automatically deduplicated while Native SMS is active.</string>
+    <string name="mirrored_messages_summary">Forward selected messaging app alerts to the watch through Galaxy Wearable. Turning this off leaves alerts on the phone.</string>
     <string name="calendar">Calendar</string>
     <string name="calendar_summary">Events, reminders and alerts</string>
     <string name="xiaomi_shifts">Xiaomi work shifts</string>
@@ -58,7 +58,7 @@
     <string name="watch_edits">Watch event edits</string>
     <string name="watch_edits_summary">Let supported watch edits update the phone calendar.</string>
     <string name="mirrored_events">Mirrored event alerts</string>
-    <string name="mirrored_events_summary">Forward calendar notifications through Galaxy Wearable when native watch calendar sync is inactive. While Events &amp; reminders is active, due events alert in the watch Calendar app instead.</string>
+    <string name="mirrored_events_summary">Forward calendar alerts through Galaxy Wearable. This works alongside native event sync.</string>
     <string name="calendar_permissions">Calendar permissions</string>
     <string name="modes">Modes</string>
     <string name="dnd_sync">Do Not Disturb sync</string>
@@ -69,9 +69,9 @@
     <string name="notifications">Notifications</string>
     <string name="notifications_summary">Notes reminders and watch to-dos</string>
     <string name="notes">Notes &amp; task alerts</string>
-    <string name="notes_summary">Allow Xiaomi Notes alerts selected in Galaxy Wearable. To-do reminders are automatically deduplicated while To-dos sync is enabled.</string>
+    <string name="notes_summary">Forward selected Xiaomi Notes and to-do alerts through Galaxy Wearable.</string>
     <string name="todos">To-dos</string>
-    <string name="todos_summary">Show simple Xiaomi Notes to-dos in the watch Reminder app, which also alerts when one is due. Experimental.</string>
+    <string name="todos_summary">Sync simple Xiaomi Notes to-dos and reminder times to the watch Reminder app. Experimental.</string>
     <string name="todos_scope">Enable Xiaomi Notes in LSPosed, then restart Notes and the watch plugin.</string>
     <string name="todos_unsupported">Install the original, Xiaomi-signed Notes app.</string>
     <string name="todos_writes">Allow watch to-dos to change Notes</string>
@@ -122,9 +122,9 @@
     <string name="modes_summary">Sleep, custom modes, automations, and Do Not Disturb</string>
     <string name="hypermodes_sleep">Sleep mode</string>
     <string name="hypermodes_sleep_summary">Sync sleep mode between HyperModes and your Galaxy Watch. For watch controls, enable the HyperModes scope in LSPosed and open HyperModes.</string>
-    <string name="sleep_fallback_summary">HyperModes is not installed; falling back to sending Xiaomi Clock’s bedtime schedule to the watch. Edit it on the phone.</string>
-    <string name="sleep_fallback_clock_build">HyperModes is not installed. Install the original Xiaomi-signed Clock app to fall back to bedtime schedule sync.</string>
-    <string name="sleep_fallback_clock_scope">HyperModes is not installed. Enable Xiaomi Clock in LSPosed to fall back to bedtime schedule sync.</string>
+    <string name="sleep_fallback_summary">No supported HyperModes installation. Send Xiaomi Clock’s bedtime schedule to the watch. Edit it on the phone.</string>
+    <string name="sleep_fallback_clock_build">Install the original Xiaomi Clock app to sync a bedtime schedule without HyperModes.</string>
+    <string name="sleep_fallback_clock_scope">Enable Xiaomi Clock in LSPosed to sync a bedtime schedule without HyperModes.</string>
     <string name="sleep_fallback_waiting">Waiting for Xiaomi Clock’s bedtime schedule</string>
     <string name="hypermodes_modes">Sync modes</string>
     <string name="hypermodes_modes_summary">Sync all HyperModes modes with the stock watch Modes and Routines app through the transport companion, with watch toggle control.</string>
@@ -281,7 +281,7 @@
     <string name="health_reading">Reading Samsung Health records…</string>
     <string name="health_open_target">Data ready. Xiaomi Health will write it automatically when available.</string>
     <plurals name="health_written"><item quantity="one">Xiaomi Health updated · %1$d record added or updated</item><item quantity="other">Xiaomi Health updated · %1$d records added or updated</item></plurals>
-    <plurals name="health_written_partial"><item quantity="one">Xiaomi Health updated · %1$d record added or updated. Some types were unavailable.</item><item quantity="other">Xiaomi Health updated · %1$d records added or updated. Some types were unavailable.</item></plurals>
+    <plurals name="health_written_partial"><item quantity="one">Xiaomi Health updated · %1$d record added or updated. Some records could not be synced.</item><item quantity="other">Xiaomi Health updated · %1$d records added or updated. Some records could not be synced.</item></plurals>
     <string name="health_no_records">No supported records with a Galaxy Watch source were found.</string>
     <string name="health_read_error">Could not read the selected health records.</string>
     <string name="health_write_error">Xiaomi Health could not write the records yet.</string>

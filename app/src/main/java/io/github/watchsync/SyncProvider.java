@@ -15,6 +15,9 @@ import android.os.Process;
 import android.os.SystemClock;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public final class SyncProvider extends ContentProvider {
     static final Uri URI = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".state");
@@ -33,6 +36,8 @@ public final class SyncProvider extends ContentProvider {
     static final Uri RECORDING_EVENT = URI.buildUpon().appendPath("recording").build();
     static final int MAX_PAYLOAD = 160_000;
     private final ArrayList<Bundle> commands = new ArrayList<>();
+    private final EnumMap<NotificationPolicy.ClockAlert, NotificationPolicy.ClockReceipt> clockReceipts =
+        new EnumMap<>(NotificationPolicy.ClockAlert.class);
     private final ArrayDeque<Bundle> hyperModesCommands = new ArrayDeque<>();
     private Bundle hyperModesBedtimeCommand;
     private long lastHyperModesCommandAt;
@@ -131,9 +136,27 @@ public final class SyncProvider extends ContentProvider {
                 case "ring", "timer" -> {
                     require(clock);
                     String payload = bounded(extras, "value");
+                    // The exact notification can remain active after the Clock reports a stop.
                     state.edit().putString(method, payload)
                         .putLong(method + "_time", System.currentTimeMillis()).apply();
                     notifyAt(CLOCK_EVENT);
+                }
+                case "clock_alert_delivered" -> {
+                    require(plugin);
+                    NotificationPolicy.ClockAlert alert = NotificationPolicy.ClockAlert.fromKey(arg);
+                    long session = extras == null ? 0L : extras.getLong("session");
+                    if (alert == null || session <= 0L) return Bundle.EMPTY;
+                    rememberClockReceipt(alert, session);
+                }
+                case "clock_alert_has_delivery" -> {
+                    require(plugin);
+                    NotificationPolicy.ClockAlert alert = NotificationPolicy.ClockAlert.fromKey(arg);
+                    NotificationPolicy.ClockReceipt receipt = clockReceipts.get(alert);
+                    if (receipt == null || extras == null || !receipt.matches(extras.getString("mirror_key"),
+                            extras.getLong("mirror_post"), SystemClock.elapsedRealtime())) return Bundle.EMPTY;
+                    Bundle result = new Bundle();
+                    result.putBoolean("submitted", true);
+                    return result;
                 }
                 case "get_clock" -> {
                     require(plugin);
@@ -143,12 +166,12 @@ public final class SyncProvider extends ContentProvider {
                         result.putLong(key + "_time", state.getLong(key + "_time", 0));
                     }
                     result.putBoolean("alarm_identity", state.getBoolean("alarm_identity", false));
-                    result.putBoolean("hypermodes_installed", Config.info(context, HyperModesSource.PACKAGE) != null);
+                    result.putBoolean("hypermodes_installed", HyperModesSource.isSupported(context));
                     return result;
                 }
                 case "hypermodes_bedtime" -> {
                     require(plugin);
-                    boolean installed = Config.info(context, HyperModesSource.PACKAGE) != null;
+                    boolean installed = HyperModesSource.isSupported(context);
                     Bundle result = new Bundle();
                     result.putBoolean("installed", installed);
                     if (!installed) return result;
@@ -166,7 +189,7 @@ public final class SyncProvider extends ContentProvider {
                 }
                 case "hypermodes_queue_bedtime" -> {
                     require(plugin);
-                    if (Config.info(context, HyperModesSource.PACKAGE) == null) return Bundle.EMPTY;
+                    if (!HyperModesSource.isSupported(context)) return Bundle.EMPTY;
                     if (extras == null || !extras.containsKey("active")) return Bundle.EMPTY;
                     long time = extras.getLong("issued_at");
                     if (time <= lastHyperModesCommandAt
@@ -403,6 +426,24 @@ public final class SyncProvider extends ContentProvider {
             return Bundle.EMPTY;
         } finally {
             Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void rememberClockReceipt(NotificationPolicy.ClockAlert alert, long session) {
+        String current = state.getString(alert.key, null);
+        if (current == null) return;
+        try {
+            JSONObject event = new JSONObject(current);
+            long posted = event.optLong("mirror_post");
+            long now = System.currentTimeMillis();
+            String key = event.optString("mirror_key");
+            if ("start".equals(event.optString("kind")) && session == event.optLong("session")
+                    && NotificationPolicy.clockPostIsFresh(event.optLong("mirror_start"), posted, now)
+                    && !key.isBlank() && key.length() <= 512) {
+                clockReceipts.put(alert, new NotificationPolicy.ClockReceipt(key, posted, SystemClock.elapsedRealtime()));
+            }
+        } catch (JSONException invalid) {
+            // Leave the stock notification available if the Clock event cannot be correlated.
         }
     }
 

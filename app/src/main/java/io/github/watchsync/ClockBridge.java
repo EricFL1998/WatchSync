@@ -1,5 +1,6 @@
 package io.github.watchsync;
 
+import android.app.NotificationManager;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Context;
@@ -49,8 +50,10 @@ final class ClockBridge {
     private volatile TimerCommand pendingTimerCommand;
     private JSONObject pendingRingEvent;
     private JSONObject pendingTimerEvent;
+    private ClockNotificationPost lastClockNotificationPost;
 
     private record TimerCommand(Bundle entry, boolean restart, long duration, String label) { }
+    private record ClockNotificationPost(Object alarm, long startedAt) { }
 
     ClockBridge(Context context, ClassLoader loader, SharedPreferences prefs) {
         this.context = context;
@@ -214,13 +217,25 @@ final class ClockBridge {
 
     void bedtimeChanged() { refresh(); }
 
+    synchronized void clockNotificationPosted(Object alarm, long startedAt) {
+        lastClockNotificationPost = new ClockNotificationPost(alarm, startedAt);
+    }
+
+    private synchronized long takeNotificationPostTime(Object alarm) {
+        if (lastClockNotificationPost == null || lastClockNotificationPost.alarm() != alarm) return 0L;
+        long startedAt = lastClockNotificationPost.startedAt();
+        lastClockNotificationPost = null;
+        return startedAt;
+    }
+
     void ring(Object alarm) {
+        long notificationStartedAt = takeNotificationPostTime(alarm);
         worker.execute(() -> {
             try {
                 int id = (Integer) Reflect.get(alarm, "id");
                 if (id == -2) {
                     endAlarm();
-                    beginTimer(alarm);
+                    beginTimer(alarm, notificationStartedAt);
                     return;
                 }
                 endTimer();
@@ -235,10 +250,12 @@ final class ClockBridge {
                 ringingId = id;
                 ringingWatchId = watchId;
                 ringingSession = SystemClock.elapsedRealtimeNanos();
-                sendEvent("ring", new JSONObject().put("kind", "start").put("id", watchId)
+                JSONObject event = new JSONObject().put("kind", "start").put("id", watchId)
                     .put("session", ringingSession).put("row", alarmRow(watchId,
                         (Integer) Reflect.get(alarm, "hour"), (Integer) Reflect.get(alarm, "minutes"), days,
-                        true, (String) Reflect.get(alarm, "label"), (Long) Reflect.get(alarm, "time"))));
+                        true, (String) Reflect.get(alarm, "label"), (Long) Reflect.get(alarm, "time")));
+                attachMirrorIdentity(event, id, NotificationPolicy.ClockAlert.RING, notificationStartedAt);
+                sendEvent("ring", event);
             } catch (Exception e) { Log.w("WatchSync", "Alarm ring event unavailable", e); }
         });
     }
@@ -285,7 +302,7 @@ final class ClockBridge {
         }
     }
 
-    private void beginTimer(Object alarm) throws Exception {
+    private void beginTimer(Object alarm, long notificationStartedAt) throws Exception {
         if (!Config.enabled(prefs, Config.TIMERS, false) || ringingTimer == alarm) return;
         Class<?> dao = Reflect.type(loader, CLOCK_ROOT + "timer.TimerDao");
         finishedDuration = (Long) Reflect.method(dao, "getTimerDuration").invoke(null);
@@ -293,8 +310,30 @@ final class ClockBridge {
         finishedAt = SystemClock.elapsedRealtime();
         timerSession = SystemClock.elapsedRealtimeNanos();
         ringingTimer = alarm;
-        sendEvent("timer", new JSONObject().put("kind", "start").put("duration", finishedDuration)
-            .put("label", finishedLabel).put("session", timerSession));
+        JSONObject event = new JSONObject().put("kind", "start").put("duration", finishedDuration)
+            .put("label", finishedLabel).put("session", timerSession);
+        attachMirrorIdentity(event, -2, NotificationPolicy.ClockAlert.TIMER, notificationStartedAt);
+        sendEvent("timer", event);
+    }
+
+    private void attachMirrorIdentity(JSONObject event, int id, NotificationPolicy.ClockAlert expected, long startedAt) {
+        if (startedAt <= 0L) return;
+        try {
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            var current = manager.getActiveNotifications();
+            long now = System.currentTimeMillis();
+            for (var notification : current) {
+                long postTime = notification.getPostTime();
+                if (notification.getId() == id && NotificationPolicy.clockAlert(notification) == expected
+                        && NotificationPolicy.clockPostIsFresh(startedAt, postTime, now)) {
+                    event.put("mirror_key", notification.getKey()).put("mirror_post", postTime)
+                        .put("mirror_start", startedAt);
+                    return;
+                }
+            }
+        } catch (Exception unavailable) {
+            // The native alert still goes out; the mirror needs positive evidence before suppression.
+        }
     }
 
     private void endTimer() throws Exception {

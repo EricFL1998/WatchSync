@@ -134,9 +134,13 @@ final class Config {
         DISABLED, HYPERMODES, CLOCK_SCHEDULE
     }
 
+    static boolean sleepSyncSelected(SharedPreferences options) {
+        return options != null && (options.getBoolean(HYPERMODES_SLEEP, false)
+            || options.getBoolean(SLEEP_SCHEDULE, false));
+    }
+
     static boolean sleepSyncEnabled(SharedPreferences options) {
-        if (options == null) return false;
-        return enabled(options, HYPERMODES_SLEEP, false) || enabled(options, SLEEP_SCHEDULE, false);
+        return sleepSyncSelected(options) && SyncCategory.MODES.enabled(options);
     }
 
     static SleepSyncBackend sleepSyncBackend(boolean enabled, boolean hyperModesInstalled) {

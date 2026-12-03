@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
         val xiaomiHealth = remember(revision) { Config.info(this, Config.XIAOMI_HEALTH) }
         val samsungHealth = remember(revision) { Config.info(this, Config.SAMSUNG_HEALTH) }
         val healthService = remember(revision) { Config.info(this, Config.HEALTH_SERVICE) }
-        val hyperModesInstalled = remember(revision) { Config.info(this, HyperModesSource.PACKAGE) != null }
+        val hyperModesInstalled = remember(revision) { HyperModesSource.isSupported(this) }
         val routinesHostStatus = remember(revision) { Config.routinesHostStatusOf(this) }
         val routinesTransportReady = routinesHostStatus == Config.RoutinesHostStatus.TRANSPORT_READY
         val stockClock = remember(revision) { Config.info(this, Config.SAMSUNG_CLOCK) }
@@ -182,15 +182,6 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(binding, readSettings) {
             if (preferences != null) {
-                if (preferences.getBoolean(Config.SLEEP_SCHEDULE, false)) {
-                    runCatching {
-                        preferences.edit()
-                            .putBoolean(Config.HYPERMODES_SLEEP, true)
-                            .putBoolean(Config.SLEEP_SCHEDULE, false)
-                            .commit()
-                    }
-                    revision++
-                }
                 updateWatchDndPermission(preferences)
                 updateWeatherPermission(preferences)
                 updateRoutinesTransportPermissions(preferences, force = false)
@@ -1275,7 +1266,8 @@ class MainActivity : ComponentActivity() {
     ) {
         val readSettings = revision
         val selected = remember(preferences, key, readSettings) {
-            preferences?.getBoolean(key, stockDefault) ?: stockDefault
+            if (key == Config.HYPERMODES_SLEEP) Config.sleepSyncSelected(preferences)
+            else preferences?.getBoolean(key, stockDefault) ?: stockDefault
         }
         val categoryActive = remember(preferences, key, readSettings) {
             val category = Config.categoryOf(key)
@@ -1398,7 +1390,8 @@ class MainActivity : ComponentActivity() {
         scope.launch {
             val forced = withContext(Dispatchers.IO) {
                 runCatching {
-                    val process = ProcessBuilder("su", "-c", "am force-stop ${Config.SAMSUNG_HEALTH}")
+                    val userId = android.os.Process.myUid() / 100_000
+                    val process = ProcessBuilder("su", "-c", "am force-stop --user $userId ${Config.SAMSUNG_HEALTH}")
                         .redirectErrorStream(true)
                         .start()
                     val finished = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)

@@ -60,4 +60,19 @@ public final class HealthSamplesTest {
             new HealthSamples.Stage(600, 800, HealthSamples.STAGE_LIGHT),
             new HealthSamples.Stage(700, 1200, HealthSamples.STAGE_DEEP))));
     }
+
+    @Test public void repeatedIdenticalStagesDoNotDiscardTheSleepSession() {
+        var light = new HealthSamples.Stage(600, 900, HealthSamples.STAGE_LIGHT);
+        var deep = new HealthSamples.Stage(900, 1200, HealthSamples.STAGE_DEEP);
+        var sleep = HealthSamples.sleep(600, 1200, 0, List.of(light, light, deep));
+        assertNotNull(sleep);
+        assertEquals(600, sleep.asleep());
+        assertEquals(List.of(light, deep), sleep.stages());
+    }
+
+    @Test public void rejectsUnknownSleepStagesInsteadOfTreatingThemAsGaps() {
+        assertNull(HealthSamples.sleep(600, 1200, 0, List.of(
+            new HealthSamples.Stage(600, 900, HealthSamples.STAGE_LIGHT),
+            new HealthSamples.Stage(900, 1200, Integer.MIN_VALUE))));
+    }
 }

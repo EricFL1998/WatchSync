@@ -21,8 +21,12 @@ final class HyperModesSource {
 
     private HyperModesSource() { }
 
+    static boolean isSupported(Context context) {
+        return Config.trustedForSync(Config.info(context, PACKAGE), PACKAGE);
+    }
+
     static Snapshot read(Context context, boolean includeRoutines) {
-        if (Config.info(context, PACKAGE) == null) return null;
+        if (!isSupported(context)) return null;
         try {
             var resolver = context.getContentResolver();
             String modes = Settings.Global.getString(resolver, MODES_KEY);

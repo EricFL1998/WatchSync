@@ -2,6 +2,7 @@ package io.github.watchsync;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -86,13 +87,14 @@ final class HealthSamples {
 
     static Sleep sleep(long start, long end, int offset, List<Stage> stages) {
         if (start <= 0 || end <= start || end - start > 86_400 || !validOffset(offset) || stages.size() > 256) return null;
-        var ordered = new ArrayList<>(stages);
+        var ordered = new ArrayList<>(new LinkedHashSet<>(stages));
         ordered.sort(Comparator.comparingLong(Stage::start));
         var timeline = new ArrayList<Stage>();
         int asleep = 0, light = 0, deep = 0, rem = 0, awake = 0, wakeCount = 0;
         long previous = start;
         int last = -1;
         for (Stage stage : ordered) {
+            if (!validStage(stage.type)) return null;
             long from = Math.max(stage.start, start);
             long until = Math.min(stage.end, end);
             if (until <= from) continue;
@@ -114,6 +116,10 @@ final class HealthSamples {
             last = stage.type;
         }
         return asleep == 0 ? null : new Sleep(asleep, light, deep, rem, awake, wakeCount, List.copyOf(timeline));
+    }
+
+    static boolean validStage(long type) {
+        return type == STAGE_UNSPECIFIED_ASLEEP || type >= STAGE_DEEP && type <= STAGE_AWAKE;
     }
 
     static boolean validOffset(int seconds) { return Math.abs((long) seconds) <= 64800; }

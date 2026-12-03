@@ -35,11 +35,15 @@ final class TodoPolicy {
     record SyncStamp(String key, long modified, boolean deleted, boolean synced) {}
     record Content(String text, long due, boolean complete, long completed) {}
 
+    static boolean acknowledgeWatchChange(long modified, SyncStamp peer, Content phone, Content watch) {
+        return !peer.deleted() && !peer.synced() && modified == peer.modified() && phone.equals(watch);
+    }
+
     enum SourceState {
         UNVERIFIED, MISSING, OUTSIDE_SCOPE, SUPPORTED;
 
         boolean retract(boolean peerSynced) {
-            return this == MISSING || this == OUTSIDE_SCOPE && peerSynced;
+            return peerSynced && (this == MISSING || this == OUTSIDE_SCOPE);
         }
     }
 

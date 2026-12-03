@@ -32,6 +32,7 @@ final class XiaomiHealthData {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final Map<SampleKey, Row> written = new LinkedHashMap<>();
     private Object lastDatabase;
+    private String lastOwner;
     private boolean observing;
     private final AtomicBoolean drainQueued = new AtomicBoolean();
     private record SampleKey(Metric metric, long time) { }
@@ -89,21 +90,21 @@ final class XiaomiHealthData {
 
     private void refresh() {
         if (!active()) {
-            written.clear();
-            lastDatabase = null;
+            scopeWriteCache(null, null);
             return;
         }
         try {
             String owner = account.current();
             Object database = owner == null ? null : nativeRecords.database();
-            if (!Objects.equals(owner, account.current())) return;
+            if (!Objects.equals(owner, account.current())) {
+                scopeWriteCache(null, null);
+                SyncProvider.call(context, "health_target_session", null, HealthSession.identify(null));
+                return;
+            }
+            scopeWriteCache(database == null ? null : owner, database);
             Bundle session = HealthSession.identify(database == null ? null : owner);
             SyncProvider.call(context, "health_target_session", null, session);
             if (database == null) return;
-            if (lastDatabase != database) {
-                written.clear();
-                lastDatabase = database;
-            }
             for (int i = 0; i < 32 && active(); i++) {
                 Bundle source = SyncProvider.call(context, "health_pending", null, session);
                 if (source == null || !source.containsKey("generation")) return;
@@ -112,15 +113,16 @@ final class XiaomiHealthData {
                 var receipt = new Bundle(session);
                 receipt.putLong("generation", source.getLong("generation"));
                 receipt.putInt("cursor", source.getInt("cursor"));
+                receipt.putInt("attempt", source.getInt("attempt", -1));
                 var valid = SyncProvider.call(context, "health_validate", null, receipt);
                 if (!active() || valid == null || !valid.getBoolean("valid")) return;
+                int changed = 0;
                 try {
                     var batch = new EnumMap<Metric, List<Row>>(Metric.class);
                     for (Bundle packet : chunks) {
                         Row row = HealthExchange.decode(packet);
                         if (!row.equals(written.get(key(row)))) batch.computeIfAbsent(row.metric(), ignored -> new ArrayList<>()).add(row);
                     }
-                    int changed = 0;
                     for (var entry : batch.entrySet()) {
                         if (!canWrite(owner, database, receipt)) return;
                         if (entry.getKey() == Metric.EXERCISE) {
@@ -128,20 +130,21 @@ final class XiaomiHealthData {
                                 if (!canWrite(owner, database, receipt)) return;
                                 nativeRecords.writeExercise(row);
                                 written.put(key(row), row);
+                                changed++;
                             }
                         } else {
                             nativeRecords.write(entry.getKey(), entry.getValue());
+                            for (Row row : entry.getValue()) written.put(key(row), row);
+                            changed += entry.getValue().size();
                         }
-                        for (Row row : entry.getValue()) written.put(key(row), row);
-                        changed += entry.getValue().size();
                     }
                     if (written.size() > 32_000) written.keySet().removeIf(key -> key.time() < System.currentTimeMillis() / 1000 - 7 * 86_400L);
                     if (written.size() > 40_000) written.clear();
-                    receipt.putInt("written", changed);
                     receipt.putBoolean("success", true);
                 } catch (Exception | LinkageError e) {
                     Log.w("WatchSync", "Xiaomi health write pending (" + e.getClass().getSimpleName() + ")");
                 }
+                receipt.putInt("written", changed);
                 SyncProvider.call(context, "health_ack", null, receipt);
                 if (!receipt.getBoolean("success")) {
                     scheduleDrain(10_000);
@@ -152,6 +155,13 @@ final class XiaomiHealthData {
         } catch (Exception | LinkageError e) {
             // The provider grant may not have been restored yet. The next poll retries it.
         }
+    }
+
+    private void scopeWriteCache(String owner, Object database) {
+        if (lastDatabase == database && Objects.equals(lastOwner, owner)) return;
+        written.clear();
+        lastDatabase = database;
+        lastOwner = owner;
     }
 
     private boolean canWrite(String owner, Object database, Bundle receipt) throws Exception {

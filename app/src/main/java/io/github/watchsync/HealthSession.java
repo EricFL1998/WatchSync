@@ -32,12 +32,12 @@ final class HealthSession {
     boolean record(boolean reading, String identity, long now) {
         if (identity != null && !identity.matches("[0-9a-f]{64}")) identity = null;
         if (reading) {
-            boolean changed = !Objects.equals(source, identity);
+            boolean changed = !Objects.equals(source, identity) || identity != null && now >= sourceUntil;
             source = identity;
             sourceUntil = now + LEASE;
             return changed;
         }
-        boolean changed = !Objects.equals(target, identity);
+        boolean changed = !Objects.equals(target, identity) || identity != null && now >= targetUntil;
         target = identity;
         targetUntil = now + LEASE;
         return changed;

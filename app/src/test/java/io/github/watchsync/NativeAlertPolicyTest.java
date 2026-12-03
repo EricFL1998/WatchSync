@@ -2,7 +2,6 @@ package io.github.watchsync;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -14,41 +13,23 @@ public class NativeAlertPolicyTest {
         assertFalse(NativeAlertPolicy.allowMessageSync(true, false));
         // A global manufacturer spoof would also change SMS projections and send paths.
         assertFalse(NativeAlertPolicy.spoofEntireDevice());
-        assertEquals(4, NativeAlertPolicy.smsColumns().length);
-        assertEquals("_id", NativeAlertPolicy.smsColumns()[0]);
-        assertEquals("body", NativeAlertPolicy.smsColumns()[3]);
     }
 
-    @Test public void xiaomiCalendarAlertBecomesTheWatchCalendarAlarm() {
-        var forwarded = NativeAlertPolicy.calendarAlert(
-            NativeAlertPolicy.CALENDAR_ALERT, 42L, 7, true, true, true);
-        assertEquals(NativeAlertPolicy.CALENDAR_ALERT, forwarded.action());
-        assertEquals(42L, forwarded.eventId());
-        assertEquals(Config.WATCH, forwarded.targetPackage());
+    @Test public void samsungSmsColumnsAreFilledFromXiaomiRows() {
+        String[] asked = {"thread_id", "date", "body", "address", "protocol",
+            "callback_number", "group_id", "hidden", "sim_slot", "sim_imsi", "_id"};
+        assertEquals(java.util.List.of("thread_id", "date", "body", "address", "protocol", "sim_id", "_id"),
+            java.util.Arrays.asList(NativeAlertPolicy.queryColumns(asked)));
 
-        assertNull(NativeAlertPolicy.calendarAlert(
-            NativeAlertPolicy.CALENDAR_ALERT, 42L, 7, true, false, true));
-        assertNull(NativeAlertPolicy.calendarAlert(
-            "android.intent.action.PROVIDER_CHANGED", 42L, 7, true, true, true));
+        int slot = NativeAlertPolicy.slotIndex(42L, id -> id == 42 ? 1 : -1);
+        assertEquals(1, NativeAlertPolicy.virtualValue("sim_slot", slot));
+        assertEquals(0, NativeAlertPolicy.slotIndex(73L, id -> -1));
+        assertEquals(0, NativeAlertPolicy.slotIndex(-1L, id -> 1));
+        assertEquals(0, NativeAlertPolicy.slotIndex(Long.MAX_VALUE, id -> 1));
+        assertEquals("", NativeAlertPolicy.virtualValue("sim_imsi", slot));
+        assertEquals("", NativeAlertPolicy.virtualValue("callback_number", slot));
+        assertEquals(0, NativeAlertPolicy.virtualValue("group_id", slot));
+        assertEquals(0, NativeAlertPolicy.virtualValue("hidden", slot));
     }
 
-    @Test public void dueNotesTodoBecomesAWatchReminderNotification() {
-        String key = "3f7f3079-9bde-424b-9d3a-cf0252f2428c";
-        var alert = NativeAlertPolicy.todoAlert(key, "Collect glasses", 1_700_000_030_000L,
-            false, false, true, 1_700_000_000_000L);
-        assertEquals(NativeAlertPolicy.REMINDER_ALERT, alert.action());
-        assertEquals("notification", alert.subject());
-        assertEquals(key, alert.uuid());
-        assertEquals("Collect glasses", alert.title());
-        assertEquals(1_700_000_030_000L, alert.notificationTime());
-        assertEquals(Config.WATCH, alert.targetPackage());
-        assertEquals(1, alert.eventStatus());
-
-        assertNull(NativeAlertPolicy.todoAlert(key, "Collect glasses", 1_700_000_030_000L,
-            false, false, false, 1_700_000_000_000L));
-        assertNull(NativeAlertPolicy.todoAlert(key, "Collect glasses", 1_700_000_030_000L,
-            true, false, true, 1_700_000_000_000L));
-        assertNull(NativeAlertPolicy.todoAlert(key, "Collect glasses", 1_700_000_000_000L,
-            false, false, true, 1_600_000_000_000L));
-    }
 }

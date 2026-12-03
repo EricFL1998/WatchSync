@@ -219,6 +219,7 @@ final class NotesTodos {
     }
 
     private Bundle write(Bundle request) throws ReflectiveOperationException {
+        if (!namespace.equals(request.getString("namespace"))) return null;
         String key = request.getString("key");
         String op = request.getString("op", "");
         long remoteTime = request.getLong("modified");
@@ -255,13 +256,14 @@ final class NotesTodos {
                 putCompletion(values, request, remoteTime);
             }
         }
-        values.put("last_modified_time", now);
+        long version = Math.max(now, Math.incrementExact(current.getLong("version")));
+        values.put("last_modified_time", version);
         if (resolver.update(ROWS, values, SIMPLE + " AND id = ? AND last_modified_time = ? AND sync_id = ?"
                 + " AND local_status NOT IN (3, 4)", new String[]{Long.toString(id),
                     Long.toString(current.getLong("version")), Long.toString(current.getLong("sync_id"))}) != 1) return null;
-        Bundle saved = recordVersion(read(id), remoteTime, now);
+        Bundle saved = read(id);
         updateAlarm(saved);
-        return saved;
+        return recordVersion(saved, remoteTime, version);
     }
 
     private Bundle create(Bundle request, String key, long remoteTime) throws ReflectiveOperationException {
@@ -354,31 +356,8 @@ final class NotesTodos {
             if (TodoPolicy.scheduleAlarm(saved.getBoolean("deleted"), saved.getBoolean("complete"),
                     due, System.currentTimeMillis())) {
                 scheduleAlarm.invoke(null, app, id, due);
-                announceDue(saved);
             }
         });
-    }
-
-    private void announceDue(Bundle saved) {
-        // Notes already owns the exact alarm. The plug-in only needs to hear it when that alarm fires,
-        // which is the same moment the Notes provider row is touched and this observer runs.
-        var decision = NativeAlertPolicy.todoAlert(saved.getString("key"), saved.getString("text"),
-            saved.getLong("due"), saved.getBoolean("complete"), saved.getBoolean("deleted"),
-            true, System.currentTimeMillis());
-        if (decision == null) return;
-        app.sendBroadcast(new android.content.Intent(decision.action())
-            .setPackage(decision.targetPackage())
-            .putExtra("subject", decision.subject())
-            .putExtra("_id", 0)
-            .putExtra("uuid", decision.uuid())
-            .putExtra("event_status", decision.eventStatus())
-            .putExtra("repeat_type", 0)
-            .putExtra("event_type", 0)
-            .putExtra("alert_type", -1)
-            .putExtra("title", decision.title())
-            .putExtra("notification_body", decision.title())
-            .putExtra("notification_time", decision.notificationTime())
-            .putExtra("snooze_time", 0L));
     }
 
     private Bundle read(long id) {

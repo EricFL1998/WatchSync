@@ -146,10 +146,13 @@ final class XiaomiScaleSource {
         var page = new ArrayList<Bundle>();
         for (int index = records.size() - 1; index >= 0; index--) {
             Object entity = records.get(index);
-            String sid = (String) Reflect.invoke(entity, "getSid", NONE);
-            if (!devices.contains(sid)) continue;
             ScaleSample row;
-            try { row = sample(entity, owner, sid, includeComposition); }
+            try {
+                if (entity == null) continue;
+                String sid = (String) Reflect.invoke(entity, "getSid", NONE);
+                if (sid == null || !devices.contains(sid)) continue;
+                row = sample(entity, owner, sid, includeComposition);
+            }
             catch (ReflectiveOperationException | RuntimeException invalid) { continue; }
             if (row == null) continue;
             page.add(ScaleExchange.encode(row));

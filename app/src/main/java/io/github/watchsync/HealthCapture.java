@@ -59,4 +59,35 @@ final class HealthCapture {
 
     private static boolean whole(double value) { return value == (int) value; }
 
+    static final class Delivery {
+        private static final int MAX_SINGLE_RECORD_ATTEMPTS = 3;
+        private int cursor;
+        private int pageSize = PAGE_SIZE;
+        private int attemptsForRecord;
+        private int attempt;
+        private int written;
+        private int failed;
+
+        int cursor() { return cursor; }
+        int end(int total) { return Math.min(cursor + pageSize, total); }
+        int attempt() { return attempt; }
+        int written() { return written; }
+        int failed() { return failed; }
+
+        void acknowledge(int total, boolean success, int changed) {
+            int end = end(total);
+            int length = end - cursor;
+            written += Math.max(0, Math.min(length, changed));
+            attempt++;
+            if (!success && length > 1) {
+                pageSize = (length + 1) / 2;
+                return;
+            }
+            if (!success && ++attemptsForRecord < MAX_SINGLE_RECORD_ATTEMPTS) return;
+            if (!success) failed++;
+            cursor = end;
+            pageSize = PAGE_SIZE;
+            attemptsForRecord = 0;
+        }
+    }
 }
