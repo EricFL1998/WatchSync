@@ -40,4 +40,8 @@ public class SamsungHealthBridgeTest {
     @Test public void defaultsDisabledWhenPreferencesUnavailable() {
         assertFalse(SamsungHealthBridge.isEnabled(null));
     }
+
+    @Test public void doesNotHookIsPreGrantedAppSoPermissionTogglesPersist() {
+        assertFalse(SamsungHealthBridge.POLICY_BOOLEAN_METHODS.contains("isPreGrantedApp"));
+    }
 }

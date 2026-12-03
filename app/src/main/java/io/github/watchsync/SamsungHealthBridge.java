@@ -18,6 +18,14 @@ final class SamsungHealthBridge {
         "com.samsung.android.service.health.data.phd.sdkpolicy.PhdSdkPolicyManager";
     private static final String PERMISSION_MANAGER =
         "com.samsung.android.service.health.permission.AbstractUserPermissionManager";
+    // Do NOT include isPreGrantedApp: AbstractUserPermissionManager skips inserting
+    // first-requested permissions and filters saved DB entries when isPreGrantedApp
+    // returns true, causing the Samsung Health permission dialog to never persist toggles.
+    static final List<String> POLICY_BOOLEAN_METHODS = List.of(
+        "isPermitted",
+        "isPermittedForDevMode",
+        "hasPermission"
+    );
 
     private static final AtomicInteger logCount = new AtomicInteger();
 
@@ -46,10 +54,9 @@ final class SamsungHealthBridge {
         }
 
         hookVoidOrRef(module, cls, "validateCallerSignature", prefs, true);
-        hookBoolean(module, cls, "isPermitted", prefs, "allow isPermitted");
-        hookBoolean(module, cls, "isPermittedForDevMode", prefs, null);
-        hookBoolean(module, cls, "hasPermission", prefs, null);
-        hookBoolean(module, cls, "isPreGrantedApp", prefs, null);
+        for (String name : POLICY_BOOLEAN_METHODS) {
+            hookBoolean(module, cls, name, prefs, "isPermitted".equals(name) ? "allow isPermitted" : null);
+        }
     }
 
     private static void hookPermissionManager(WatchModule module, ClassLoader loader, SharedPreferences prefs) {
