@@ -39,7 +39,7 @@
     <string name="native_sms_summary">Use Xiaomi Messages with Samsung Messages on the watch.</string>
     <string name="native_sms_setup">Use Xiaomi Messages as default and grant the plugin SMS permissions.</string>
     <string name="mirrored_messages">Mirrored message alerts</string>
-    <string name="mirrored_messages_summary">Forward selected messaging notifications through Galaxy Wearable.</string>
+    <string name="mirrored_messages_summary">Forward selected messaging notifications through Galaxy Wearable. Xiaomi Messages is automatically deduplicated while Native SMS is active.</string>
     <string name="calendar">Calendar</string>
     <string name="calendar_summary">Events, reminders and alerts</string>
     <string name="xiaomi_shifts">Xiaomi work shifts</string>
@@ -58,7 +58,7 @@
     <string name="watch_edits">Watch event edits</string>
     <string name="watch_edits_summary">Let supported watch edits update the phone calendar.</string>
     <string name="mirrored_events">Mirrored event alerts</string>
-    <string name="mirrored_events_summary">Forward Xiaomi Calendar’s phone notification through Galaxy Wearable.</string>
+    <string name="mirrored_events_summary">Forward calendar notifications through Galaxy Wearable when native watch calendar sync is inactive; automatically deduplicated while Events &amp; reminders is active.</string>
     <string name="calendar_permissions">Calendar permissions</string>
     <string name="modes">Modes</string>
     <string name="dnd_sync">Do Not Disturb sync</string>
@@ -69,7 +69,7 @@
     <string name="notifications">Notifications</string>
     <string name="notifications_summary">Notes reminders and watch to-dos</string>
     <string name="notes">Notes &amp; task alerts</string>
-    <string name="notes_summary">Allow Xiaomi Notes alerts selected in Galaxy Wearable.</string>
+    <string name="notes_summary">Allow Xiaomi Notes alerts selected in Galaxy Wearable. To-do reminders are automatically deduplicated while To-dos sync is enabled.</string>
     <string name="todos">To-dos</string>
     <string name="todos_summary">Show simple Xiaomi Notes to-dos in the watch Reminder app. Experimental.</string>
     <string name="todos_scope">Enable Xiaomi Notes in LSPosed, then restart Notes and the watch plugin.</string>

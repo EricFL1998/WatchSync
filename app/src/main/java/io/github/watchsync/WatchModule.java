@@ -395,7 +395,7 @@ public final class WatchModule extends XposedModule {
     }
 
     private boolean allowsNotification(Context app, StatusBarNotification notification, SharedPreferences prefs) {
-        return NotificationPolicy.allows(notification, Config.info(app, Config.SAMSUNG_CLOCK) != null, prefs);
+        return NotificationPolicy.allows(notification, NotificationPolicy.RuntimeState.of(app), prefs);
     }
 
     void keepPreferenceListener(SharedPreferences prefs, SharedPreferences.OnSharedPreferenceChangeListener listener) {

@@ -39,7 +39,7 @@
     <string name="native_sms_summary">通过手表上的三星短信同步小米短信。</string>
     <string name="native_sms_setup">将小米短信设为默认应用，并授予 Galaxy Watch 插件短信权限。</string>
     <string name="mirrored_messages">转发短信通知</string>
-    <string name="mirrored_messages_summary">通过 Galaxy Wearable 转发已选短信应用的通知。</string>
+    <string name="mirrored_messages_summary">通过 Galaxy Wearable 转发已选短信应用的通知。启用原生短信后，小米短信通知会自动去重。</string>
     <string name="calendar">日历</string>
     <string name="calendar_summary">日程、提醒和通知</string>
     <string name="xiaomi_shifts">小米排班</string>
@@ -58,7 +58,7 @@
     <string name="watch_edits">手表编辑日程</string>
     <string name="watch_edits_summary">将手表端支持的日程编辑同步回手机。</string>
     <string name="mirrored_events">转发日程通知</string>
-    <string name="mirrored_events_summary">通过 Galaxy Wearable 将小米日历的通知转发至手表。</string>
+    <string name="mirrored_events_summary">未启用原生手表日历同步时通过 Galaxy Wearable 转发日历通知；启用日程与提醒并具备日历权限后会自动去重。</string>
     <string name="calendar_permissions">日历权限</string>
     <string name="modes">模式</string>
     <string name="dnd_sync">同步勿扰</string>
@@ -69,7 +69,7 @@
     <string name="notifications">通知</string>
     <string name="notifications_summary">小米便签提醒与手表待办</string>
     <string name="notes">便签与待办提醒</string>
-    <string name="notes_summary">转发在 Galaxy Wearable 中已选的小米便签提醒。</string>
+    <string name="notes_summary">转发在 Galaxy Wearable 中已选的小米便签提醒。启用待办同步后，待办提醒会自动去重，普通便签提醒仍保留。</string>
     <string name="todos">待办</string>
     <string name="todos_summary">在手表的提醒应用中显示小米笔记的普通文字待办。实验功能。</string>
     <string name="todos_scope">请在 LSPosed 中勾选小米笔记，然后重启笔记和手表插件。</string>
