@@ -409,6 +409,21 @@ class MainActivity : ComponentActivity() {
                             Config.SyncCategory.MODES, preferences) {
                             val sleepFallbackAvailable = notificationsAvailable && clockScoped && clockSupported
                             val sleepAvailable = if (hyperModesInstalled) notificationsAvailable else sleepFallbackAvailable
+                            val activity = this@MainActivity
+                            if (!hyperModesInstalled) {
+                                ArrowPreference(
+                                    title = getString(R.string.install_hypermodes),
+                                    summary = getString(R.string.install_hypermodes_summary),
+                                    onClick = { activity.openRelease("https://github.com/EricFL1998/HyperModes/releases/latest") },
+                                )
+                            }
+                            if (Config.info(activity, "com.samsung.android.app.routines") == null) {
+                                ArrowPreference(
+                                    title = getString(R.string.install_routines_shell),
+                                    summary = getString(R.string.install_routines_shell_summary),
+                                    onClick = { activity.openRelease("https://github.com/EricFL1998/SroutineSpoofer/releases/latest") },
+                                )
+                            }
                             Feature(preferences, Config.HYPERMODES_SLEEP, getString(R.string.hypermodes_sleep),
                                 getString(when {
                                     hyperModesInstalled -> R.string.hypermodes_sleep_summary
@@ -1367,6 +1382,8 @@ class MainActivity : ComponentActivity() {
     private fun pluginHasPermission(permission: String): Boolean = packageHasPermission(Config.WATCH, permission)
 
     private fun openPluginSettings() = openPackageSettings(Config.WATCH)
+
+    private fun openRelease(url: String) = openIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     private fun openPackageSettings(pkg: String) {
         openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)

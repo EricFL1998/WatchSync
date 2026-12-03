@@ -120,6 +120,10 @@
     <string name="wake_up_default">起床闹钟</string>
     <string name="watch_dnd_rule">Galaxy Watch 勿扰模式</string>
     <string name="modes_summary">睡眠模式、自定义模式、自动化和勿扰</string>
+    <string name="install_hypermodes">安装 HyperModes</string>
+    <string name="install_hypermodes_summary">自定义模式和自动化需要 HyperModes。未安装时，睡眠模式使用小米时钟的就寝计划。</string>
+    <string name="install_routines_shell">安装模式同步壳</string>
+    <string name="install_routines_shell_summary">手表通过三星「模式和日常程序」壳同步模式。安装后在 LSPosed 中启用。</string>
     <string name="hypermodes_sleep">睡眠模式</string>
     <string name="hypermodes_sleep_summary">在 HyperModes 和 Galaxy Watch 之间同步睡眠模式。如需从手表控制手机，请在 LSPosed 勾选 HyperModes 作用域并打开 HyperModes。</string>
     <string name="sleep_fallback_summary">没有可用的 HyperModes 安装，将同步小米时钟的就寝计划。请在手机上编辑计划。</string>

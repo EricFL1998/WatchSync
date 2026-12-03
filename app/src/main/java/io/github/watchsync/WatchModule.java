@@ -98,6 +98,31 @@ public final class WatchModule extends XposedModule {
         installFeature("Samsung Health region spoofing", () -> SamsungHealthRegion.install(this, loader, context, prefs));
         installFeature("Samsung Health China map & location lock", () -> SamsungHealthChinaMap.install(this, loader, prefs));
         installFeature("Samsung Health partner bridge", () -> SamsungHealthBridge.install(this, loader, prefs));
+        installFeature("Samsung Health food scan photos", () -> installFoodScanPhoto(loader, context));
+    }
+
+    private void installFoodScanPhoto(ClassLoader loader, Context context) throws ReflectiveOperationException {
+        Class<?> crop = Reflect.type(loader, "com.samsung.android.app.shealth.util.crop.CropImageActivity");
+        java.lang.reflect.Field source = Reflect.field(crop, "j");
+        hook(Reflect.method(crop, "onCreate", android.os.Bundle.class)).intercept(chain -> {
+            Object result = chain.proceed();
+            WatchModule.safely("copy food scan photo", () -> {
+                Object uri = source.get(chain.getThisObject());
+                if (uri instanceof android.net.Uri sourceUri && !"file".equals(sourceUri.getScheme())) {
+                    java.io.File copy = FoodScanPhoto.copy(context, sourceUri);
+                    source.set(chain.getThisObject(), android.net.Uri.fromFile(copy));
+                }
+            });
+            return result;
+        });
+        hook(Reflect.method(crop, "onDestroy")).intercept(chain -> {
+            Object result = chain.proceed();
+            WatchModule.safely("remove food scan photo", () -> {
+                Object uri = source.get(chain.getThisObject());
+                FoodScanPhoto.cleanup(context, uri instanceof android.net.Uri file ? file.getPath() : null);
+            });
+            return result;
+        });
     }
 
     private void initialize(Context app, String pkg, ClassLoader loader, SharedPreferences prefs) {
