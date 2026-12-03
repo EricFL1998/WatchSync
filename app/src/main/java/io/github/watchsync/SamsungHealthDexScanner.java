@@ -13,11 +13,21 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** Locates obfuscated Samsung Health China-flavor and CSC region-gate methods directly from APK DEX entries. */
+/** Locates obfuscated Samsung Health region, fitness API, and domestic-feature methods directly from APK DEX entries. */
 final class SamsungHealthDexScanner {
     private static final int ACC_STATIC = 0x0008;
     private static final int MAX_FLAVOR_INSNS = 64;
     private static final int[] OPCODE_WIDTH = buildOpcodeWidths();
+
+    static final String CN_FITNESS_HOST = "api.samsunghealthcn.com";
+    static final String GLOBAL_FITNESS_HOST = "api.samsungknowledge.com";
+    private static final String CN_FITNESS_URL = "https://api.samsunghealthcn.com/";
+    private static final String CN_FITNESS_HOST_SLASH = "api.samsunghealthcn.com/";
+    private static final String DISCOVER_SERVER_STAGE = "discover_server_stage";
+    private static final String RETROFIT_BASE_URL_NULL = "baseUrl == null";
+    private static final String RETROFIT_BASE_URL_SLASH = "baseUrl must end in /: ";
+    private static final String GMS_WEARABLE_TAG = "SHEALTH#WI#GmsWearableHelper";
+    private static final String CHINA_WEARABLE_PKG_B64 = "Y29tLmdvb2dsZS5hbmRyb2lkLndlYXJhYmxlLmFwcC5jbg==";
 
     static final class MethodRef {
         final String className;
@@ -46,20 +56,56 @@ final class SamsungHealthDexScanner {
     static final class Targets {
         final List<MethodRef> chinaApkChecks;
         final List<MethodRef> cscCountryGetters;
+        final List<MethodRef> programBaseUrlGetters;
+        final Set<String> discoverRetrofitOwners;
+        final List<MethodRef> retrofitBaseUrlMethods;
+        final List<MethodRef> gmsWearableHelperChecks;
 
         Targets(List<MethodRef> chinaApkChecks, List<MethodRef> cscCountryGetters) {
+            this(chinaApkChecks, cscCountryGetters, List.of(), Set.of(), List.of(), List.of());
+        }
+
+        Targets(List<MethodRef> chinaApkChecks,
+                List<MethodRef> cscCountryGetters,
+                List<MethodRef> programBaseUrlGetters,
+                Set<String> discoverRetrofitOwners,
+                List<MethodRef> retrofitBaseUrlMethods,
+                List<MethodRef> gmsWearableHelperChecks) {
             this.chinaApkChecks = chinaApkChecks;
             this.cscCountryGetters = cscCountryGetters;
+            this.programBaseUrlGetters = programBaseUrlGetters;
+            this.discoverRetrofitOwners = discoverRetrofitOwners;
+            this.retrofitBaseUrlMethods = retrofitBaseUrlMethods;
+            this.gmsWearableHelperChecks = gmsWearableHelperChecks;
+        }
+    }
+
+    static final class Collector {
+        final Set<MethodRef> chinaApk = new LinkedHashSet<>();
+        final Set<MethodRef> cscGetters = new LinkedHashSet<>();
+        final Set<MethodRef> programBaseUrls = new LinkedHashSet<>();
+        final Set<String> discoverOwners = new LinkedHashSet<>();
+        final Set<MethodRef> retrofitBaseUrls = new LinkedHashSet<>();
+        final Set<MethodRef> gmsWearableChecks = new LinkedHashSet<>();
+
+        Targets build() {
+            return new Targets(
+                new ArrayList<>(chinaApk),
+                new ArrayList<>(cscGetters),
+                new ArrayList<>(programBaseUrls),
+                new LinkedHashSet<>(discoverOwners),
+                new ArrayList<>(retrofitBaseUrls),
+                new ArrayList<>(gmsWearableChecks)
+            );
         }
     }
 
     private SamsungHealthDexScanner() { }
 
     static Targets scanApk(String apkPath) {
-        Set<MethodRef> chinaApk = new LinkedHashSet<>();
-        Set<MethodRef> cscGetters = new LinkedHashSet<>();
+        Collector collector = new Collector();
         if (apkPath == null || apkPath.isEmpty()) {
-            return new Targets(List.of(), List.of());
+            return collector.build();
         }
         try (ZipFile zip = new ZipFile(apkPath)) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -68,14 +114,21 @@ final class SamsungHealthDexScanner {
                 String name = entry.getName();
                 if (!name.startsWith("classes") || !name.endsWith(".dex") || name.indexOf('/') >= 0) continue;
                 byte[] bytes = readAll(zip.getInputStream(entry), (int) Math.max(0L, entry.getSize()));
-                scanDex(bytes, chinaApk, cscGetters);
+                scanDex(bytes, collector);
             }
         } catch (Throwable ignored) {
         }
-        return new Targets(new ArrayList<>(chinaApk), new ArrayList<>(cscGetters));
+        return collector.build();
     }
 
     static void scanDex(byte[] dexBytes, Set<MethodRef> chinaApkOut, Set<MethodRef> cscGettersOut) {
+        Collector collector = new Collector();
+        scanDex(dexBytes, collector);
+        chinaApkOut.addAll(collector.chinaApk);
+        cscGettersOut.addAll(collector.cscGetters);
+    }
+
+    static void scanDex(byte[] dexBytes, Collector out) {
         if (dexBytes == null || dexBytes.length < 112) return;
         if (dexBytes[0] != 'd' || dexBytes[1] != 'e' || dexBytes[2] != 'x' || dexBytes[3] != '\n') return;
 
@@ -96,21 +149,42 @@ final class SamsungHealthDexScanner {
         int idxProdFinal = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, "prodFinal");
         int idxCscTag = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, "SHEALTH#CSCUtils");
         int idxCommonCsc = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, "Common_csc");
+        int idxDiscoverStage = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, DISCOVER_SERVER_STAGE);
+        int idxCnFitnessUrl = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, CN_FITNESS_URL);
+        int idxCnFitnessHost = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, CN_FITNESS_HOST_SLASH);
+        int idxBaseUrlNull = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, RETROFIT_BASE_URL_NULL);
+        int idxBaseUrlSlash = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, RETROFIT_BASE_URL_SLASH);
+        int idxWearableTag = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, GMS_WEARABLE_TAG);
+        int idxChinaWearPkg = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, CHINA_WEARABLE_PKG_B64);
 
         boolean checkFlavor = idxChina >= 0 && (idxChinaFinal >= 0 || idxProdFinal >= 0);
         boolean checkCsc = idxCscTag >= 0 && idxCommonCsc >= 0;
-        if (!checkFlavor && !checkCsc) return;
+        boolean checkProgramUrl = idxDiscoverStage >= 0 && idxCnFitnessHost >= 0;
+        boolean checkDiscoverOwner = idxDiscoverStage >= 0 && idxCnFitnessUrl >= 0;
+        boolean checkRetrofitBaseUrl = idxBaseUrlNull >= 0 && idxBaseUrlSlash >= 0;
+        boolean checkGmsWearable = idxWearableTag >= 0 && idxChinaWearPkg >= 0;
+        if (!checkFlavor && !checkCsc && !checkProgramUrl && !checkDiscoverOwner
+                && !checkRetrofitBaseUrl && !checkGmsWearable) {
+            return;
+        }
 
-        int protoBoolNoArg = checkFlavor
+        int protoBoolNoArg = (checkFlavor || checkGmsWearable)
             ? findProtoNoArg(buf, dexBytes, stringIdsSize, stringIdsOff, typeIdsSize, typeIdsOff,
                 protoIdsSize, protoIdsOff, "Z")
+            : -1;
+        int protoStringNoArg = checkProgramUrl
+            ? findProtoNoArg(buf, dexBytes, stringIdsSize, stringIdsOff, typeIdsSize, typeIdsOff,
+                protoIdsSize, protoIdsOff, "Ljava/lang/String;")
             : -1;
         int protoContextToString = checkCsc
             ? findProtoOneArg(buf, dexBytes, stringIdsSize, stringIdsOff, typeIdsSize, typeIdsOff,
                 protoIdsSize, protoIdsOff, "Ljava/lang/String;", "Landroid/content/Context;")
             : -1;
-        if (protoBoolNoArg < 0 && protoContextToString < 0) return;
+        int stringTypeIdx = checkRetrofitBaseUrl
+            ? findTypeIndex(buf, dexBytes, stringIdsSize, stringIdsOff, typeIdsSize, typeIdsOff, "Ljava/lang/String;")
+            : -1;
 
+        boolean needVirtual = checkDiscoverOwner || checkRetrofitBaseUrl || checkGmsWearable;
         int[] pos = new int[1];
         for (int i = 0; i < classDefsSize; i++) {
             int classDataOff = buf.getInt(classDefsOff + i * 32 + 24);
@@ -120,7 +194,7 @@ final class SamsungHealthDexScanner {
             int staticFields = readUleb128(dexBytes, pos);
             int instanceFields = readUleb128(dexBytes, pos);
             int directMethods = readUleb128(dexBytes, pos);
-            readUleb128(dexBytes, pos); // virtualMethods
+            int virtualMethods = readUleb128(dexBytes, pos);
 
             for (int f = 0; f < staticFields + instanceFields; f++) {
                 readUleb128(dexBytes, pos);
@@ -132,30 +206,101 @@ final class SamsungHealthDexScanner {
                 methodIdx += readUleb128(dexBytes, pos);
                 int accessFlags = readUleb128(dexBytes, pos);
                 int codeOff = readUleb128(dexBytes, pos);
-                if ((accessFlags & ACC_STATIC) == 0 || codeOff <= 0 || codeOff + 16 > dexBytes.length) continue;
-                if (methodIdx < 0 || methodIdx >= methodIdsSize) continue;
+                inspectMethod(buf, dexBytes, stringIdsOff, typeIdsOff, protoIdsOff, methodIdsSize, methodIdsOff,
+                    methodIdx, accessFlags, codeOff,
+                    checkFlavor, checkCsc, checkProgramUrl, checkDiscoverOwner, checkRetrofitBaseUrl, checkGmsWearable,
+                    idxChina, idxChinaFinal, idxProdFinal, idxCscTag, idxCommonCsc,
+                    idxDiscoverStage, idxCnFitnessHost, idxCnFitnessUrl,
+                    idxBaseUrlNull, idxBaseUrlSlash, idxWearableTag, idxChinaWearPkg,
+                    protoBoolNoArg, protoStringNoArg, protoContextToString, stringTypeIdx, out);
+            }
 
-                int methodOff = methodIdsOff + methodIdx * 8;
-                int protoIdx = buf.getShort(methodOff + 2) & 0xFFFF;
-                if (protoIdx != protoBoolNoArg && protoIdx != protoContextToString) continue;
-
-                int insnsSize = buf.getInt(codeOff + 12);
-                int insnsOff = codeOff + 16;
-                if (insnsSize <= 0 || insnsOff + insnsSize * 2 > dexBytes.length) continue;
-
-                if (protoIdx == protoBoolNoArg && insnsSize <= MAX_FLAVOR_INSNS) {
-                    if (containsFlavorStrings(buf, insnsOff, insnsSize, idxChina, idxChinaFinal, idxProdFinal)) {
-                        MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
-                        if (ref != null) chinaApkOut.add(ref);
-                    }
-                } else if (protoIdx == protoContextToString) {
-                    if (containsBothStrings(buf, insnsOff, insnsSize, idxCscTag, idxCommonCsc)) {
-                        MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
-                        if (ref != null) cscGettersOut.add(ref);
-                    }
-                }
+            if (!needVirtual) continue;
+            methodIdx = 0;
+            for (int m = 0; m < virtualMethods; m++) {
+                methodIdx += readUleb128(dexBytes, pos);
+                int accessFlags = readUleb128(dexBytes, pos);
+                int codeOff = readUleb128(dexBytes, pos);
+                inspectMethod(buf, dexBytes, stringIdsOff, typeIdsOff, protoIdsOff, methodIdsSize, methodIdsOff,
+                    methodIdx, accessFlags, codeOff,
+                    false, false, false, checkDiscoverOwner, checkRetrofitBaseUrl, checkGmsWearable,
+                    idxChina, idxChinaFinal, idxProdFinal, idxCscTag, idxCommonCsc,
+                    idxDiscoverStage, idxCnFitnessHost, idxCnFitnessUrl,
+                    idxBaseUrlNull, idxBaseUrlSlash, idxWearableTag, idxChinaWearPkg,
+                    protoBoolNoArg, protoStringNoArg, protoContextToString, stringTypeIdx, out);
             }
         }
+    }
+
+    private static void inspectMethod(ByteBuffer buf, byte[] dexBytes, int stringIdsOff, int typeIdsOff,
+                                      int protoIdsOff, int methodIdsSize, int methodIdsOff,
+                                      int methodIdx, int accessFlags, int codeOff,
+                                      boolean checkFlavor, boolean checkCsc, boolean checkProgramUrl,
+                                      boolean checkDiscoverOwner, boolean checkRetrofitBaseUrl,
+                                      boolean checkGmsWearable,
+                                      int idxChina, int idxChinaFinal, int idxProdFinal,
+                                      int idxCscTag, int idxCommonCsc,
+                                      int idxDiscoverStage, int idxCnFitnessHost, int idxCnFitnessUrl,
+                                      int idxBaseUrlNull, int idxBaseUrlSlash,
+                                      int idxWearableTag, int idxChinaWearPkg,
+                                      int protoBoolNoArg, int protoStringNoArg, int protoContextToString,
+                                      int stringTypeIdx, Collector out) {
+        if (codeOff <= 0 || codeOff + 16 > dexBytes.length) return;
+        if (methodIdx < 0 || methodIdx >= methodIdsSize) return;
+
+        int methodOff = methodIdsOff + methodIdx * 8;
+        int protoIdx = buf.getShort(methodOff + 2) & 0xFFFF;
+        boolean isStatic = (accessFlags & ACC_STATIC) != 0;
+
+        boolean wantFlavor = checkFlavor && isStatic && protoIdx == protoBoolNoArg;
+        boolean wantCsc = checkCsc && isStatic && protoIdx == protoContextToString;
+        boolean wantProgramUrl = checkProgramUrl && isStatic && protoIdx == protoStringNoArg;
+        boolean wantDiscoverOwner = checkDiscoverOwner;
+        boolean wantRetrofitBaseUrl = checkRetrofitBaseUrl && !isStatic && stringTypeIdx >= 0
+            && isSingleParamProto(buf, dexBytes, protoIdsOff, protoIdx, stringTypeIdx);
+        boolean wantGmsWearable = checkGmsWearable && !isStatic && protoIdx == protoBoolNoArg;
+
+        if (!wantFlavor && !wantCsc && !wantProgramUrl && !wantDiscoverOwner
+                && !wantRetrofitBaseUrl && !wantGmsWearable) {
+            return;
+        }
+
+        int insnsSize = buf.getInt(codeOff + 12);
+        int insnsOff = codeOff + 16;
+        if (insnsSize <= 0 || insnsOff + insnsSize * 2 > dexBytes.length) return;
+
+        if (wantFlavor && insnsSize <= MAX_FLAVOR_INSNS
+                && containsFlavorStrings(buf, insnsOff, insnsSize, idxChina, idxChinaFinal, idxProdFinal)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.chinaApk.add(ref);
+        }
+        if (wantCsc && containsBothStrings(buf, insnsOff, insnsSize, idxCscTag, idxCommonCsc)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.cscGetters.add(ref);
+        }
+        if (wantProgramUrl && containsBothStrings(buf, insnsOff, insnsSize, idxDiscoverStage, idxCnFitnessHost)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.programBaseUrls.add(ref);
+        }
+        if (wantDiscoverOwner && containsBothStrings(buf, insnsOff, insnsSize, idxDiscoverStage, idxCnFitnessUrl)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.discoverOwners.add(ref.className);
+        }
+        if (wantRetrofitBaseUrl && containsBothStrings(buf, insnsOff, insnsSize, idxBaseUrlNull, idxBaseUrlSlash)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.retrofitBaseUrls.add(ref);
+        }
+        if (wantGmsWearable && containsBothStrings(buf, insnsOff, insnsSize, idxWearableTag, idxChinaWearPkg)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.gmsWearableChecks.add(ref);
+        }
+    }
+
+    private static boolean isSingleParamProto(ByteBuffer buf, byte[] bytes, int protoIdsOff,
+                                              int protoIdx, int expectedParamTypeIdx) {
+        int paramsOff = buf.getInt(protoIdsOff + protoIdx * 12 + 8);
+        if (paramsOff <= 0 || paramsOff + 6 > bytes.length) return false;
+        return buf.getInt(paramsOff) == 1 && (buf.getShort(paramsOff + 4) & 0xFFFF) == expectedParamTypeIdx;
     }
 
     private static boolean containsFlavorStrings(ByteBuffer buf, int insnsOff, int insnsSize,

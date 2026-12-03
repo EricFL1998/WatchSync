@@ -14,6 +14,8 @@ final class SamsungHealthBridge {
     private static final int LOG_BUDGET = 24;
     private static final String POLICY_MANAGER =
         "com.samsung.android.service.health.sdkpolicy.SdkPolicyManager";
+    private static final String PHD_POLICY_MANAGER =
+        "com.samsung.android.service.health.data.phd.sdkpolicy.PhdSdkPolicyManager";
     private static final String PERMISSION_MANAGER =
         "com.samsung.android.service.health.permission.AbstractUserPermissionManager";
 
@@ -22,7 +24,8 @@ final class SamsungHealthBridge {
     private SamsungHealthBridge() { }
 
     static void install(WatchModule module, ClassLoader loader, SharedPreferences prefs) {
-        hookPolicyManager(module, loader, prefs);
+        hookPolicyManager(module, loader, POLICY_MANAGER, prefs);
+        hookPolicyManager(module, loader, PHD_POLICY_MANAGER, prefs);
         hookPermissionManager(module, loader, prefs);
     }
 
@@ -34,15 +37,17 @@ final class SamsungHealthBridge {
         }
     }
 
-    private static void hookPolicyManager(WatchModule module, ClassLoader loader, SharedPreferences prefs) {
-        Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, POLICY_MANAGER);
+    private static void hookPolicyManager(WatchModule module, ClassLoader loader, String className,
+                                          SharedPreferences prefs) {
+        Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, className);
         if (cls == null) {
-            logAlways("SdkPolicyManager not found");
+            logAlways(className + " not found");
             return;
         }
 
         hookVoidOrRef(module, cls, "validateCallerSignature", prefs, true);
         hookBoolean(module, cls, "isPermitted", prefs, "allow isPermitted");
+        hookBoolean(module, cls, "isPermittedForDevMode", prefs, null);
         hookBoolean(module, cls, "hasPermission", prefs, null);
         hookBoolean(module, cls, "isPreGrantedApp", prefs, null);
     }

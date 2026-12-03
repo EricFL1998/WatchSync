@@ -38,6 +38,181 @@ public class SamsungHealthDexScannerTest {
         assertEquals(Set.of(new SamsungHealthDexScanner.MethodRef("a.b", "getCsc")), csc);
     }
 
+    @Test public void discoversFitnessApiAndDomesticWearableTargetsFromDexBytecode() {
+        byte[] dex = buildExtendedDex();
+        SamsungHealthDexScanner.Collector out = new SamsungHealthDexScanner.Collector();
+        SamsungHealthDexScanner.scanDex(dex, out);
+        SamsungHealthDexScanner.Targets targets = out.build();
+
+        assertEquals(Set.of(new SamsungHealthDexScanner.MethodRef("a.c", "progHost")),
+            new LinkedHashSet<>(targets.programBaseUrlGetters));
+        assertEquals(Set.of("a.c"), targets.discoverRetrofitOwners);
+        assertEquals(Set.of(new SamsungHealthDexScanner.MethodRef("a.c", "baseUrl")),
+            new LinkedHashSet<>(targets.retrofitBaseUrlMethods));
+        assertEquals(Set.of(new SamsungHealthDexScanner.MethodRef("a.c", "hasWear")),
+            new LinkedHashSet<>(targets.gmsWearableHelperChecks));
+    }
+
+    private static byte[] buildExtendedDex() {
+        // Lexicographically sorted string table matching DEX format rules.
+        String[] strings = {
+            "L",
+            "La/c;",
+            "Ljava/lang/String;",
+            "SHEALTH#WI#GmsWearableHelper",
+            "V",
+            "VL",
+            "Y29tLmdvb2dsZS5hbmRyb2lkLndlYXJhYmxlLmFwcC5jbg==",
+            "Z",
+            "api.samsunghealthcn.com/",
+            "baseUrl == null",
+            "baseUrl must end in /: ",
+            "baseUrl",
+            "discover_server_stage",
+            "hasWear",
+            "https://api.samsunghealthcn.com/",
+            "initRetro",
+            "progHost",
+        };
+        // Types sorted by string index: La/c;(1), Ljava/lang/String;(2), V(4), Z(7)
+        int[] typeStringIdx = { 1, 2, 4, 7 };
+
+        int headerSize = 112;
+        int stringIdsOff = headerSize;
+        int typeIdsOff = stringIdsOff + strings.length * 4;
+        int protoIdsOff = typeIdsOff + typeStringIdx.length * 4;
+        // 0: ()Ljava/lang/String;, 1: ()V, 2: (Ljava/lang/String;)V, 3: ()Z
+        int protoCount = 4;
+        int methodIdsOff = protoIdsOff + protoCount * 12;
+        // 0: baseUrl(String)V, 1: hasWear()Z, 2: initRetro()V, 3: progHost()String
+        int methodCount = 4;
+        int classDefsOff = methodIdsOff + methodCount * 8;
+        int dataOff = classDefsOff + 32;
+
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        int[] stringDataOffs = new int[strings.length];
+        for (int i = 0; i < strings.length; i++) {
+            stringDataOffs[i] = dataOff + data.size();
+            byte[] utf8 = strings[i].getBytes(StandardCharsets.UTF_8);
+            data.write(utf8.length);
+            data.write(utf8, 0, utf8.length);
+            data.write(0);
+        }
+        pad4(data, dataOff);
+
+        // type_list for proto 2: 1 param = typeIdx 1 (Ljava/lang/String;)
+        int typeListOff = dataOff + data.size();
+        writeInt(data, 1);
+        writeShort(data, 1);
+        pad4(data, dataOff);
+
+        // baseUrl(String)V: const-string 9 ("baseUrl == null"), 10 ("baseUrl must end in /: "), return-void
+        int codeBaseUrlOff = dataOff + data.size();
+        writeCodeItem(data, new int[] { 0x001a, 9, 0x011a, 10, 0x000e });
+        pad4(data, dataOff);
+
+        // hasWear()Z: const-string 3 ("SHEALTH#WI#GmsWearableHelper"), 6 (china pkg b64), return v0
+        int codeHasWearOff = dataOff + data.size();
+        writeCodeItem(data, new int[] { 0x001a, 3, 0x011a, 6, 0x000f });
+        pad4(data, dataOff);
+
+        // initRetro()V: const-string 12 ("discover_server_stage"), 14 ("https://api.samsunghealthcn.com/"), return-void
+        int codeInitRetroOff = dataOff + data.size();
+        writeCodeItem(data, new int[] { 0x001a, 12, 0x011a, 14, 0x000e });
+        pad4(data, dataOff);
+
+        // progHost()String: const-string 12 ("discover_server_stage"), 8 ("api.samsunghealthcn.com/"), return-object v0
+        int codeProgHostOff = dataOff + data.size();
+        writeCodeItem(data, new int[] { 0x001a, 12, 0x011a, 8, 0x0011 });
+        pad4(data, dataOff);
+
+        // class_data_item: 0 static fields, 0 instance fields, 2 direct methods (2,3), 2 virtual methods (0,1)
+        int classDataOff = dataOff + data.size();
+        data.write(0);
+        data.write(0);
+        data.write(2);
+        data.write(2);
+        // direct method 2 (initRetro): diff=2, flags=ACC_PUBLIC|ACC_STATIC (0x09)
+        writeUleb128(data, 2);
+        writeUleb128(data, 0x09);
+        writeUleb128(data, codeInitRetroOff);
+        // direct method 3 (progHost): diff=1, flags=ACC_PUBLIC|ACC_STATIC (0x09)
+        writeUleb128(data, 1);
+        writeUleb128(data, 0x09);
+        writeUleb128(data, codeProgHostOff);
+        // virtual method 0 (baseUrl): diff=0, flags=ACC_PUBLIC (0x01)
+        writeUleb128(data, 0);
+        writeUleb128(data, 0x01);
+        writeUleb128(data, codeBaseUrlOff);
+        // virtual method 1 (hasWear): diff=1, flags=ACC_PUBLIC (0x01)
+        writeUleb128(data, 1);
+        writeUleb128(data, 0x01);
+        writeUleb128(data, codeHasWearOff);
+
+        int totalSize = dataOff + data.size();
+        byte[] dex = new byte[totalSize];
+        ByteBuffer buf = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN);
+        buf.put(new byte[] { 'd', 'e', 'x', '\n', '0', '3', '5', 0 });
+        buf.putInt(32, totalSize);
+        buf.putInt(36, headerSize);
+        buf.putInt(40, 0x12345678);
+        buf.putInt(56, strings.length);
+        buf.putInt(60, stringIdsOff);
+        buf.putInt(64, typeStringIdx.length);
+        buf.putInt(68, typeIdsOff);
+        buf.putInt(72, protoCount);
+        buf.putInt(76, protoIdsOff);
+        buf.putInt(88, methodCount);
+        buf.putInt(92, methodIdsOff);
+        buf.putInt(96, 1);
+        buf.putInt(100, classDefsOff);
+
+        for (int i = 0; i < strings.length; i++) buf.putInt(stringIdsOff + i * 4, stringDataOffs[i]);
+        for (int i = 0; i < typeStringIdx.length; i++) buf.putInt(typeIdsOff + i * 4, typeStringIdx[i]);
+
+        // proto 0: ()String -> shorty="L"(0), ret=1(String), params=0
+        buf.putInt(protoIdsOff, 0);
+        buf.putInt(protoIdsOff + 4, 1);
+        buf.putInt(protoIdsOff + 8, 0);
+        // proto 1: ()V -> shorty="V"(4), ret=2(V), params=0
+        buf.putInt(protoIdsOff + 12, 4);
+        buf.putInt(protoIdsOff + 16, 2);
+        buf.putInt(protoIdsOff + 20, 0);
+        // proto 2: (String)V -> shorty="VL"(5), ret=2(V), params=typeListOff
+        buf.putInt(protoIdsOff + 24, 5);
+        buf.putInt(protoIdsOff + 28, 2);
+        buf.putInt(protoIdsOff + 32, typeListOff);
+        // proto 3: ()Z -> shorty="Z"(7), ret=3(Z), params=0
+        buf.putInt(protoIdsOff + 36, 7);
+        buf.putInt(protoIdsOff + 40, 3);
+        buf.putInt(protoIdsOff + 44, 0);
+
+        // method 0: baseUrl(String)V -> class=0, proto=2, name=11
+        buf.putShort(methodIdsOff, (short) 0);
+        buf.putShort(methodIdsOff + 2, (short) 2);
+        buf.putInt(methodIdsOff + 4, 11);
+        // method 1: hasWear()Z -> class=0, proto=3, name=13
+        buf.putShort(methodIdsOff + 8, (short) 0);
+        buf.putShort(methodIdsOff + 10, (short) 3);
+        buf.putInt(methodIdsOff + 12, 13);
+        // method 2: initRetro()V -> class=0, proto=1, name=15
+        buf.putShort(methodIdsOff + 16, (short) 0);
+        buf.putShort(methodIdsOff + 18, (short) 1);
+        buf.putInt(methodIdsOff + 20, 15);
+        // method 3: progHost()String -> class=0, proto=0, name=16
+        buf.putShort(methodIdsOff + 24, (short) 0);
+        buf.putShort(methodIdsOff + 26, (short) 0);
+        buf.putInt(methodIdsOff + 28, 16);
+
+        // class_def 0: class_idx=0, class_data_off=classDataOff
+        buf.putInt(classDefsOff, 0);
+        buf.putInt(classDefsOff + 24, classDataOff);
+
+        byte[] dataBytes = data.toByteArray();
+        System.arraycopy(dataBytes, 0, dex, dataOff, dataBytes.length);
+        return dex;
+    }
+
     private static byte[] buildMinimalDex() {
         // Lexicographically sorted string table matching DEX format rules.
         String[] strings = {

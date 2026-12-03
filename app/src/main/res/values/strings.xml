@@ -216,14 +216,14 @@
     <string name="shealth_dev_mode_summary">Unlock all FeatureList debug options and bypass developer key verification. Open SetFeatures under Samsung Health → Settings → About.</string>
     <string name="shealth_region">Region spoofing</string>
     <string name="shealth_region_scope">Enable Samsung Health in LSPosed and restart Samsung Health.</string>
-    <string name="shealth_region_summary">Spoof Samsung Health region, locale, SIM/network, CountryLookup, and China-flavor feature gates to unlock global tabs and features.</string>
+    <string name="shealth_region_summary">Spoof Samsung Health region, locale, SIM/network, CountryLookup, and China-flavor feature gates to unlock global tabs and Fitness content, while keeping WeRun, Boohee food DB, China Wear OS, and account sync intact.</string>
     <string name="shealth_region_country">Account region</string>
     <string name="shealth_region_saved">Region saved. Restart Samsung Health to apply.</string>
     <string name="shealth_china_map">Lock China map &amp; location (AMap)</string>
     <string name="shealth_china_map_summary">Keep China Samsung Health on built-in AMap, GCJ-02 route coordinates, and domestic/native location services even when region spoofing is set to another country. Push and watch sync remain unaffected.</string>
     <string name="shealth_china_map_build">Requires a China Samsung Health build with the bundled AMap SDK (e.g., 7.1.4.004).</string>
     <string name="shealth_bridge">Health Service bridge (SH Bridge)</string>
-    <string name="shealth_bridge_summary">Allow China Health Service (WeChat Sports, meal scan, and legacy Health SDK partners) on international Samsung Health 7.x. Releases Health SDK policy and consent checks for all partner apps.</string>
+    <string name="shealth_bridge_summary">Allow China Health Service 3.x (WeChat Sports, Omron devices, meal scan, and legacy HealthDataStore/PHD SDK partners) on both global and region-spoofed China Samsung Health 7.x. Releases Health SDK policy and consent checks for partner apps.</string>
     <string name="shealth_restart_apply">Apply and restart Samsung Health</string>
     <string name="shealth_restarting">Restarting Samsung Health…</string>
     <string name="shealth_restart_summary">Force-stop and relaunch Samsung Health so tweak changes take effect.</string>

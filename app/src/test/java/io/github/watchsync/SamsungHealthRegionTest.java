@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Set;
 import org.junit.Test;
 
 public class SamsungHealthRegionTest {
@@ -61,5 +62,55 @@ public class SamsungHealthRegionTest {
         assertNull(SamsungHealthDevMode.findMethod(FakeFeatureManager.class, "missingMethod"));
         assertFalse(SamsungHealthDevMode.isEnabled(null));
         assertTrue(SamsungHealthRegion.Country.CN.isChina());
+    }
+
+    @Test public void rewritesOnlyDiscoverAndProgramFitnessHostsLeavingAccountHostsUntouched() {
+        assertEquals("https://api.samsungknowledge.com/",
+            SamsungHealthRegion.rewriteChinaFitnessHost("https://api.samsunghealthcn.com/"));
+        assertEquals("api.samsungknowledge.com/",
+            SamsungHealthRegion.rewriteChinaFitnessHost("api.samsunghealthcn.com/"));
+        assertEquals("https://health-api.samsunghealthcn.com/",
+            SamsungHealthRegion.rewriteChinaFitnessHost("https://health-api.samsunghealthcn.com/"));
+        assertEquals("https://api.samsungconsent.cn/",
+            SamsungHealthRegion.rewriteChinaFitnessHost("https://api.samsungconsent.cn/"));
+
+        Set<String> owners = Set.of("d9x", "dju");
+        StackTraceElement[] discoverStack = {
+            new StackTraceElement("dvv", "c", "SourceFile", 1),
+            new StackTraceElement("d9x", "<init>", "SourceFile", 1),
+        };
+        StackTraceElement[] accountStack = {
+            new StackTraceElement("dvv", "c", "SourceFile", 1),
+            new StackTraceElement("sev", "<clinit>", "SourceFile", 1),
+        };
+        assertTrue(SamsungHealthRegion.shouldRewriteFitnessBaseUrl(
+            "https://api.samsunghealthcn.com/", discoverStack, owners));
+        assertFalse(SamsungHealthRegion.shouldRewriteFitnessBaseUrl(
+            "https://api.samsunghealthcn.com/", accountStack, owners));
+        assertFalse(SamsungHealthRegion.shouldRewriteFitnessBaseUrl(
+            "https://health-api.samsunghealthcn.com/", discoverStack, owners));
+    }
+
+    @Test public void preservesWeRunSettingsAndAmapWorkoutResultUiOnChinaApk() {
+        assertTrue(SamsungHealthRegion.isChinaWeRunCondition("CHINA_LEGAL_OR_NONE"));
+        assertTrue(SamsungHealthRegion.isChinaWeRunCondition("CHINA_APK"));
+        assertFalse(SamsungHealthRegion.isChinaWeRunCondition("GLOBAL_LEGAL"));
+        assertFalse(SamsungHealthRegion.isChinaWeRunCondition("LEGAL"));
+        assertFalse(SamsungHealthRegion.isChinaWeRunCondition(null));
+
+        StackTraceElement[] workoutResultStack = {
+            new StackTraceElement("s080", "n0", "SourceFile", 1),
+            new StackTraceElement(
+                "com.samsung.android.app.shealth.tracker.sport.workout.result.main.ExerciseWorkoutResultMainActivity",
+                "onCreate", "SourceFile", 1),
+        };
+        StackTraceElement[] dashboardStack = {
+            new StackTraceElement("s080", "n0", "SourceFile", 1),
+            new StackTraceElement("com.samsung.android.app.shealth.home.HomeDashboardActivity",
+                "onCreate", "SourceFile", 1),
+        };
+        assertTrue(SamsungHealthRegion.shouldPreserveChinaApkFlag(workoutResultStack, true));
+        assertFalse(SamsungHealthRegion.shouldPreserveChinaApkFlag(workoutResultStack, false));
+        assertFalse(SamsungHealthRegion.shouldPreserveChinaApkFlag(dashboardStack, true));
     }
 }

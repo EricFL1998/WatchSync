@@ -15,6 +15,7 @@ public class SamsungHealthBridgeTest {
         String isPermitted(int nonBooleanOverload) { return ""; }
         private boolean hasPermission(String pkg) { return false; }
         boolean isPreGrantedApp(String pkg) { return false; }
+        boolean isPermittedForDevMode(String pkg, String type, boolean write) { return false; }
     }
 
     @SuppressWarnings("unused")
@@ -29,6 +30,7 @@ public class SamsungHealthBridgeTest {
         assertEquals(3, SamsungHealthBridge.findOverloads(FakePolicyManager.class, "isPermitted", false).size());
         assertEquals(1, SamsungHealthBridge.findOverloads(FakePolicyManager.class, "hasPermission", true).size());
         assertEquals(1, SamsungHealthBridge.findOverloads(FakePolicyManager.class, "isPreGrantedApp", true).size());
+        assertEquals(1, SamsungHealthBridge.findOverloads(FakePolicyManager.class, "isPermittedForDevMode", true).size());
         assertEquals(1, SamsungHealthBridge.findOverloads(FakePermissionManager.class, "isPermitted", true).size());
         assertEquals(1, SamsungHealthBridge.findOverloads(FakePermissionManager.class, "isPermissionRegistered", true).size());
         assertEquals(0, SamsungHealthBridge.findOverloads(FakePolicyManager.class, "missingMethod", true).size());

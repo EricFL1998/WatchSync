@@ -214,14 +214,14 @@
     <string name="shealth_dev_mode_summary">解锁 FeatureList 全部调试功能，跳过开发者密钥验证。可在三星健康「设置 → 关于三星健康」中进入 SetFeatures。</string>
     <string name="shealth_region">地区伪装</string>
     <string name="shealth_region_scope">在 LSPosed 中勾选三星健康，然后重启三星健康。</string>
-    <string name="shealth_region_summary">将地区（含系统区域、SIM/网络、CountryLookup、三星账号地区码及国行风味限制）改写为所选地区，在国行版上也能解锁海外标签与功能。</string>
+    <string name="shealth_region_summary">改写地区与国行风味限制以解锁海外标签、健身课程与功能，同时定向保留微信运动、薄荷食物库、国行 Wear OS 伴侣与国行账号同步。</string>
     <string name="shealth_region_country">账号地区</string>
     <string name="shealth_region_saved">已保存地区，请重启三星健康使其生效。</string>
     <string name="shealth_china_map">锁定国内地图与定位（高德）</string>
     <string name="shealth_china_map_summary">切换海外地区时仍锁定三星健康国行版内置的高德地图、GCJ-02 轨迹纠偏与国内/系统定位服务，不影响推送与手表同步。</string>
     <string name="shealth_china_map_build">当前安装的三星健康未内置高德地图 SDK，需要三星健康国行版（如 7.1.4.004）。</string>
     <string name="shealth_bridge">健康服务桥接（SH Bridge）</string>
-    <string name="shealth_bridge_summary">让国行「健康服务」（微信运动、餐食扫描等）在国际版三星健康 7.x 上恢复使用。开启后会放行该 SDK 合作方策略与授权校验。</string>
+    <string name="shealth_bridge_summary">同时放行新版 Health SDK 与旧版 HealthDataStore/PHD SDK 策略校验，让国行「健康服务 3.x」（微信运动同步、欧姆龙设备等）在国际版及跨区伪装后的国行版三星健康 7.x 上正常连接。</string>
     <string name="shealth_restart_apply">应用并重启三星健康</string>
     <string name="shealth_restarting">正在重启三星健康…</string>
     <string name="shealth_restart_summary">强停并重新打开三星健康，使上述增强开关立即生效。</string>

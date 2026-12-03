@@ -2,6 +2,8 @@ package io.github.watchsync;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import io.github.libxposed.api.XposedInterface;
@@ -13,7 +15,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Region spoofing and China-flavor unlock hooks adapted from SHealth Tweak (MIT). */
+/** Region spoofing, China-flavor unlock, fitness API redirect, and domestic feature retention hooks. */
 final class SamsungHealthRegion {
     private static final String TAG = "WatchSync";
     private static final String FEATURE_MANAGER = "com.samsung.android.app.shealth.config.FeatureManager";
@@ -25,8 +27,19 @@ final class SamsungHealthRegion {
         "com.samsung.android.sdk.healthdata.privileged.util.AccountCountryLookup";
     private static final String RECOVERABLE_ACCOUNT_OP =
         "com.samsung.android.app.shealth.data.recoverable.RecoverableAccountOperationKt";
+    private static final String COUNTRY_CODE_CONDITION =
+        "com.samsung.android.app.shealth.home.settings.define.CountryCodeCondition";
     private static final String CONTEXT_HOLDER = "com.samsung.android.app.shealth.app.helper.ContextHolder";
     private static final String FEATURE_LIST_PREF = "final_feature_list_pref";
+    private static final String TEMP_PREF_MAIN = "temporary_sharedpreferences_main";
+    private static final String TEMP_PREF_REMOTE = "temporary_sharedpreferences_remote";
+    private static final String KEY_DISCOVER_ETAG = "key_discover_e_tag";
+    private static final String CHINA_WEARABLE_PKG = "com.google.android.wearable.app.cn";
+
+    private static final String[] AMAP_RESULT_UI_CLASSES = {
+        "com.samsung.android.app.shealth.tracker.sport.workout.result.main.ExerciseWorkoutResultMainActivity",
+        "com.samsung.android.app.shealth.tracker.sport.workout.result.detail.ExerciseWorkoutResultDetailActivity",
+    };
 
     static final String KEY_CSC = "Common_csc";
     static final String KEY_MCC = "Common_mcc";
@@ -37,6 +50,7 @@ final class SamsungHealthRegion {
 
     private static volatile boolean regionEnabled;
     private static volatile Country activeCountry = Country.KR;
+    private static volatile boolean chinaBuild;
     private static final AtomicBoolean systemHooksInstalled = new AtomicBoolean();
     private static SharedPreferences.OnSharedPreferenceChangeListener prefListener;
 
@@ -103,16 +117,21 @@ final class SamsungHealthRegion {
         Set<String> hookedMethods = new HashSet<>();
 
         Class<?> flavorUtil = SamsungHealthDevMode.loadOrNull(loader, FLAVOR_UTIL);
-        hookChinaFlag(module, flavorUtil == null ? null : SamsungHealthDevMode.findMethod(flavorUtil, "isChinaApk"),
-            hookedMethods);
+        Method flavorChinaApk = flavorUtil == null ? null : SamsungHealthDevMode.findMethod(flavorUtil, "isChinaApk");
+        chinaBuild = detectChinaBuild(flavorChinaApk);
 
         String sourceDir = context != null && context.getApplicationInfo() != null
             ? context.getApplicationInfo().sourceDir : null;
         SamsungHealthDexScanner.Targets discovered = SamsungHealthDexScanner.scanApk(sourceDir);
+        if (!discovered.programBaseUrlGetters.isEmpty() || !discovered.discoverRetrofitOwners.isEmpty()) {
+            chinaBuild = true;
+        }
+
+        hookChinaFlag(module, flavorChinaApk, prefs, hookedMethods);
         for (SamsungHealthDexScanner.MethodRef ref : discovered.chinaApkChecks) {
             Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
             Method method = cls == null ? null : SamsungHealthDevMode.findMethod(cls, ref.methodName);
-            hookChinaFlag(module, method, hookedMethods);
+            hookChinaFlag(module, method, prefs, hookedMethods);
         }
 
         boolean hookedCscGetter = false;
@@ -132,6 +151,8 @@ final class SamsungHealthRegion {
 
         hookCountryLookup(module, loader, hookedMethods);
         hookRecoverableAccountCountry(module, loader, hookedMethods);
+        hookFitnessContentApis(module, loader, discovered, hookedMethods);
+        hookDomesticFeatureRetention(module, loader, context, discovered, hookedMethods);
 
         Class<?> featureManager = SamsungHealthDevMode.loadOrNull(loader, FEATURE_MANAGER);
         Method getStringValue = featureManager == null ? null
@@ -152,7 +173,7 @@ final class SamsungHealthRegion {
         Class<?> accountUtil = SamsungHealthDevMode.loadOrNull(loader, ACCOUNT_UTIL);
         if (accountUtil != null) {
             for (Method method : SamsungHealthBridge.findOverloads(accountUtil, "isChina", true)) {
-                hookChinaFlag(module, method, hookedMethods);
+                hookChinaFlag(module, method, prefs, hookedMethods);
             }
         }
 
@@ -175,11 +196,201 @@ final class SamsungHealthRegion {
         if (regionEnabled) {
             clearCountryLookupCache(loader);
             writeFeaturePrefAsync(loader, context, activeCountry);
+            if (!activeCountry.isChina()) {
+                clearDiscoverEtagCache(context);
+            }
         }
 
-        logInfo("installed region hooks: flavor=" + discovered.chinaApkChecks.size()
+        logInfo("installed region hooks: chinaBuild=" + chinaBuild
+            + " flavor=" + discovered.chinaApkChecks.size()
             + " csc=" + discovered.cscCountryGetters.size()
+            + " programUrl=" + discovered.programBaseUrlGetters.size()
+            + " discoverOwners=" + discovered.discoverRetrofitOwners.size()
+            + " retrofitBaseUrl=" + discovered.retrofitBaseUrlMethods.size()
+            + " gmsWearable=" + discovered.gmsWearableHelperChecks.size()
             + " total=" + hookedMethods.size());
+    }
+
+    private static boolean detectChinaBuild(Method flavorChinaApk) {
+        if (flavorChinaApk == null) return false;
+        try {
+            Object result = flavorChinaApk.invoke(null);
+            return Boolean.TRUE.equals(result);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void hookFitnessContentApis(WatchModule module, ClassLoader loader,
+                                               SamsungHealthDexScanner.Targets discovered, Set<String> hooked) {
+        for (SamsungHealthDexScanner.MethodRef ref : discovered.programBaseUrlGetters) {
+            Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
+            Method method = cls == null ? null : SamsungHealthDevMode.findMethod(cls, ref.methodName);
+            if (method == null || method.getReturnType() != String.class) continue;
+            if (!hooked.add(methodKey(method))) continue;
+            module.hook(method)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object res = chain.proceed();
+                    if (regionEnabled && !activeCountry.isChina() && res instanceof String url) {
+                        return rewriteChinaFitnessHost(url);
+                    }
+                    return res;
+                });
+        }
+
+        Set<String> discoverOwners = discovered.discoverRetrofitOwners;
+        if (discoverOwners.isEmpty()) return;
+        for (SamsungHealthDexScanner.MethodRef ref : discovered.retrofitBaseUrlMethods) {
+            Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
+            Method method = cls == null ? null : SamsungHealthDevMode.findMethod(cls, ref.methodName, String.class);
+            if (method == null || Modifier.isStatic(method.getModifiers())) continue;
+            if (!hooked.add(methodKey(method))) continue;
+            module.hook(method)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    if (regionEnabled && !activeCountry.isChina()) {
+                        Object arg = chain.getArg(0);
+                        if (arg instanceof String url
+                                && shouldRewriteFitnessBaseUrl(url, Thread.currentThread().getStackTrace(), discoverOwners)) {
+                            return chain.proceed(new Object[] { rewriteChinaFitnessHost(url) });
+                        }
+                    }
+                    return chain.proceed();
+                });
+        }
+    }
+
+    private static void hookDomesticFeatureRetention(WatchModule module, ClassLoader loader, Context context,
+                                                     SamsungHealthDexScanner.Targets discovered, Set<String> hooked) {
+        // 1. Preserve WeRun (微信运动) settings entry on China APK even when spoofed to a non-China region.
+        Class<?> conditionClass = SamsungHealthDevMode.loadOrNull(loader, COUNTRY_CODE_CONDITION);
+        if (conditionClass != null) {
+            for (Method method : conditionClass.getDeclaredMethods()) {
+                if (Modifier.isStatic(method.getModifiers())) continue;
+                if (method.getReturnType() != boolean.class) continue;
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length == 1 && params[0] == Context.class && hooked.add(methodKey(method))) {
+                    module.hook(method)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (chinaBuild && regionEnabled && !activeCountry.isChina()) {
+                                Object self = chain.getThisObject();
+                                if (self instanceof Enum<?> e && isChinaWeRunCondition(e.name())) {
+                                    return Boolean.TRUE;
+                                }
+                            }
+                            return chain.proceed();
+                        });
+                }
+            }
+        }
+
+        // 2. Preserve China Wear OS companion fallback (com.google.android.wearable.app.cn) when GMS is absent.
+        for (SamsungHealthDexScanner.MethodRef ref : discovered.gmsWearableHelperChecks) {
+            Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
+            Method method = cls == null ? null : SamsungHealthDevMode.findMethod(cls, ref.methodName);
+            if (method == null || Modifier.isStatic(method.getModifiers())
+                    || method.getReturnType() != boolean.class) {
+                continue;
+            }
+            if (!hooked.add(methodKey(method))) continue;
+            module.hook(method)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object res = chain.proceed();
+                    if (Boolean.TRUE.equals(res)) return Boolean.TRUE;
+                    if (chinaBuild && regionEnabled && !activeCountry.isChina()
+                            && isChinaWearableCompanionEnabled(loader, context)) {
+                        return Boolean.TRUE;
+                    }
+                    return res;
+                });
+        }
+    }
+
+    private static boolean isChinaWearableCompanionEnabled(ClassLoader loader, Context fallbackContext) {
+        Context ctx = fallbackContext;
+        if (ctx == null) {
+            try {
+                Class<?> holder = SamsungHealthDevMode.loadOrNull(loader, CONTEXT_HOLDER);
+                Method getContext = holder == null ? null : SamsungHealthDevMode.findMethod(holder, "getContext");
+                Object resolved = getContext == null ? null : getContext.invoke(null);
+                if (resolved instanceof Context c) ctx = c;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (ctx == null) return false;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            if (pm == null) return false;
+            ApplicationInfo info = pm.getApplicationInfo(CHINA_WEARABLE_PKG, 0);
+            return info != null && info.enabled;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static String rewriteChinaFitnessHost(String url) {
+        if (url == null) return null;
+        String cnHost = SamsungHealthDexScanner.CN_FITNESS_HOST;
+        String glHost = SamsungHealthDexScanner.GLOBAL_FITNESS_HOST;
+        if (url.startsWith(cnHost + "/") || url.equals(cnHost)) {
+            return glHost + url.substring(cnHost.length());
+        }
+        String httpsPrefix = "https://" + cnHost;
+        if (url.startsWith(httpsPrefix)
+                && (url.length() == httpsPrefix.length() || url.charAt(httpsPrefix.length()) == '/')) {
+            return "https://" + glHost + url.substring(httpsPrefix.length());
+        }
+        String httpPrefix = "http://" + cnHost;
+        if (url.startsWith(httpPrefix)
+                && (url.length() == httpPrefix.length() || url.charAt(httpPrefix.length()) == '/')) {
+            return "http://" + glHost + url.substring(httpPrefix.length());
+        }
+        return url;
+    }
+
+    static boolean shouldRewriteFitnessBaseUrl(String url, StackTraceElement[] stack, Set<String> discoverOwners) {
+        if (url == null || discoverOwners == null || discoverOwners.isEmpty()) return false;
+        if (url.equals(rewriteChinaFitnessHost(url))) return false;
+        if (stack == null) return false;
+        for (StackTraceElement frame : stack) {
+            if (frame == null) continue;
+            String cls = frame.getClassName();
+            if (cls != null && discoverOwners.contains(cls)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isChinaWeRunCondition(String enumName) {
+        return "CHINA_LEGAL_OR_NONE".equals(enumName) || "CHINA_APK".equals(enumName);
+    }
+
+    static boolean shouldPreserveChinaApkFlag(StackTraceElement[] stack, boolean chinaMapLocked) {
+        if (!chinaMapLocked || stack == null) return false;
+        for (StackTraceElement frame : stack) {
+            if (frame == null) continue;
+            String cls = frame.getClassName();
+            if (cls == null) continue;
+            for (String amapUi : AMAP_RESULT_UI_CLASSES) {
+                if (cls.equals(amapUi)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void clearDiscoverEtagCache(Context context) {
+        if (context == null) return;
+        try {
+            context.getSharedPreferences(TEMP_PREF_MAIN, Context.MODE_PRIVATE)
+                .edit().remove(KEY_DISCOVER_ETAG).apply();
+            context.getSharedPreferences(TEMP_PREF_REMOTE, Context.MODE_PRIVATE)
+                .edit().remove(KEY_DISCOVER_ETAG).apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void hookCountryLookup(WatchModule module, ClassLoader loader, Set<String> hooked) {
@@ -210,7 +421,7 @@ final class SamsungHealthRegion {
         }
     }
 
-    private static boolean hookChinaFlag(WatchModule module, Method method, Set<String> hooked) {
+    private static boolean hookChinaFlag(WatchModule module, Method method, SharedPreferences prefs, Set<String> hooked) {
         if (method == null) return false;
         Class<?> ret = method.getReturnType();
         if (ret != boolean.class && ret != Boolean.class) return false;
@@ -218,7 +429,15 @@ final class SamsungHealthRegion {
         if (!hooked.add(key)) return false;
         module.hook(method)
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-            .intercept(chain -> regionEnabled ? activeCountry.isChina() : chain.proceed());
+            .intercept(chain -> {
+                if (!regionEnabled) return chain.proceed();
+                if (activeCountry.isChina()) return Boolean.TRUE;
+                if (chinaBuild && SamsungHealthChinaMap.isEnabled(prefs)
+                        && shouldPreserveChinaApkFlag(Thread.currentThread().getStackTrace(), true)) {
+                    return Boolean.TRUE;
+                }
+                return Boolean.FALSE;
+            });
         return true;
     }
 
@@ -286,6 +505,9 @@ final class SamsungHealthRegion {
                 installSystemHooks(module);
                 clearCountryLookupCache(loader);
                 writeFeaturePrefAsync(loader, context, activeCountry);
+                if (!activeCountry.isChina()) {
+                    clearDiscoverEtagCache(context);
+                }
             }
         };
         try {
