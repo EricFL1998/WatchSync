@@ -74,8 +74,40 @@ final class HealthServiceCompat {
         }
 
         int accountHooked = hookSamsungAccountFallback(module, loader, prefs);
+        int photoHooked = hookFoodPhoto(module, context, loader);
         logInfo("installed compat hooks: aiInit=" + aiHooked + "/" + aiInitMethods.size()
-            + " account=" + accountHooked);
+            + " account=" + accountHooked + " photo=" + photoHooked);
+    }
+
+    /** Health Service decodes the gallery path directly, which Xiaomi does not let it read. */
+    private static int hookFoodPhoto(WatchModule module, Context context, ClassLoader loader) {
+        Class<?> helper = SamsungHealthDevMode.loadOrNull(loader,
+            "com.samsung.android.swsportplugin.utils.b");
+        if (helper == null || context == null) return 0;
+        java.lang.reflect.Method decode;
+        try {
+            decode = helper.getDeclaredMethod("f", String.class);
+        } catch (NoSuchMethodException missing) {
+            return 0;
+        }
+        if (decode.getReturnType() != android.graphics.Bitmap.class) return 0;
+        module.hook(decode).intercept(chain -> {
+            Object decoded = chain.proceed();
+            if (decoded != null) return decoded;
+            String path = (String) chain.getArg(0);
+            if (path == null || !path.startsWith("/storage/")) return null;
+            try {
+                java.io.File copy = FoodScanPhoto.copy(context, path);
+                android.graphics.Bitmap borrowed =
+                    android.graphics.BitmapFactory.decodeFile(copy.getPath());
+                FoodScanPhoto.cleanup(context, copy.getPath());
+                return borrowed;
+            } catch (RuntimeException | java.io.IOException failed) {
+                logInfo("food photo copy failed: " + failed.getClass().getSimpleName());
+                return null;
+            }
+        });
+        return 1;
     }
 
     static void applyAiFeatureFlags(Class<?> featureClass) {

@@ -27,6 +27,11 @@ public class FoodScanPhotoTest {
         assert elsewhere.exists();
     }
 
+    @Test public void aGalleryPathBecomesTheMiuiGrantedAddress() {
+        assertEquals("content://com.miui.gallery.open/raw/%2Fstorage%2Femulated%2F0%2FDCIM%2FCamera%2Fmeal.jpg",
+            FoodScanPhoto.galleryAddress("/storage/emulated/0/DCIM/Camera/meal.jpg"));
+    }
+
     private static android.content.Context contextWith(File cache) {
         return new android.content.ContextWrapper(null) {
             @Override public File getCacheDir() { return cache; }

@@ -11,6 +11,17 @@ final class FoodScanPhoto {
 
     private FoodScanPhoto() { }
 
+    static File copy(Context context, String path) throws java.io.IOException {
+        if (path == null || !path.startsWith("/storage/")) {
+            throw new java.io.IOException("not a gallery file");
+        }
+        return copy(context, android.net.Uri.parse(galleryAddress(path)));
+    }
+
+    static String galleryAddress(String path) {
+        return "content://com.miui.gallery.open/raw/" + java.net.URLEncoder.encode(path, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     static File copy(Context context, android.net.Uri source) throws java.io.IOException {
         File dir = new File(context.getCacheDir(), CACHE_DIR);
         if (!dir.isDirectory() && !dir.mkdirs()) {
