@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.22. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.23. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -23,8 +23,8 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | Control | Behavior |
 | --- | --- |
 | Alarms | Publishes regular Xiaomi alarm rows to the stock Alarm app on Galaxy Watch. Translates time, enable, and delete commands for those rows back through Xiaomi Clock. Uses a fresh watch ID after a phone-side edit or a reused Xiaomi row ID. Standard weekly repeats are mapped. |
-| Alarm alerts | Sends ringing and stopped events to the watch app. Matching mirrored Clock alerts can be deduplicated after successful native submission. Unconfirmed alerts keep their mirror fallback. On the reference watch firmware, unidentified Snooze and Dismiss actions affect only the watch alert. Stops can retry for ten minutes within the same phone boot. |
-| Timer alerts | Shows Xiaomi Clock timer completion with the timer name and duration. The mirror remains available until matching native submission is confirmed. Phone-side dismiss and restart require an identifiable timer session. Running countdowns and watch-created timers are outside this adapter. |
+| Alarm alerts | Sends ringing and stopped events to the watch app. While alarm list and ringing sync are on, the Xiaomi Clock ringing notification is not mirrored. On the reference watch firmware, unidentified Snooze and Dismiss actions affect only the watch alert. Stops can retry for ten minutes within the same phone boot. |
+| Timer alerts | Shows Xiaomi Clock timer completion with the timer name and duration. While enabled, the Xiaomi timer-finished notification is not mirrored. Phone-side dismiss and restart require an identifiable timer session. Running countdowns and watch-created timers are outside this adapter. |
 | Bedtime wake-up alarm | Shows the configured Xiaomi wake-up alarm through the stock alarm list. Edit the schedule in Xiaomi Clock. |
 | World clocks | Sends matched cities from Xiaomi Clock. The mapping covers 210 city IDs. Existing watch cities are preserved. |
 | Do Not Disturb | Exchanges on and off state with the watch. When the watch supplies an end time, the module schedules expiry for its own phone DND rule. Grant DND access from the app. |

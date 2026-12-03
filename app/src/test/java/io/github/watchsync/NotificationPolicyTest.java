@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.Test;
 
 public class NotificationPolicyTest {
-    @Test public void keepsMirrorsWhenNativeSyncIsEnabledWithoutProofOfTheSameAlert() {
+    @Test public void hidesXiaomiNotificationsAsSoonAsTheMatchingNativeSyncIsEnabled() {
         SharedPreferences prefs = fakePrefs(Map.of(
             Config.SyncCategory.CLOCK.key, true,
             Config.ALARMS, true,
@@ -25,12 +25,14 @@ public class NotificationPolicyTest {
             Config.SyncCategory.NOTIFICATIONS.key, true,
             Config.TODOS, true
         ));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs, alert -> false));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.TIMER, prefs, alert -> false));
-        assertTrue(NotificationPolicy.allows("com.android.mms", null, prefs, alert -> false));
-        assertTrue(NotificationPolicy.allows("com.android.calendar", null, prefs, alert -> false));
-        assertTrue(NotificationPolicy.allows("com.google.android.calendar", null, prefs, alert -> false));
-        assertTrue(NotificationPolicy.allows(Config.NOTES_APP, null, prefs, alert -> false));
+        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs));
+        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.TIMER, prefs));
+        assertFalse(NotificationPolicy.allows("com.android.mms", null, prefs));
+        assertFalse(NotificationPolicy.allows("com.android.calendar", null, prefs));
+        assertFalse(NotificationPolicy.allows("com.google.android.calendar", null, prefs));
+        assertFalse(NotificationPolicy.allows(Config.NOTES_APP, null, prefs));
+        // A clock notification that is not the ringing alert still reaches the watch as a mirror.
+        assertTrue(NotificationPolicy.allows(Config.CLOCK, null, prefs));
     }
 
     @Test public void recognizesOnlyXiaomiClockForegroundRingingNotifications() {
@@ -56,16 +58,11 @@ public class NotificationPolicyTest {
             Config.TIMERS, true
         ));
         var receipt = new NotificationPolicy.ClockReceipt("alarm#17", 100_000L, 200L);
-        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs,
-            alert -> receipt.matches("alarm#17", 100_000L, 300L)));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs,
-            alert -> receipt.matches("alarm#19", 100_000L, 300L)));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs,
-            alert -> receipt.matches("alarm#17", 100_001L, 300L)));
-        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs,
-            alert -> receipt.matches("alarm#17", 100_000L, 25_201L)));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, prefs,
-            alert -> receipt.matches("alarm#17", 100_000L, 600_201L)));
+        assertTrue(receipt.matches("alarm#17", 100_000L, 300L));
+        assertFalse(receipt.matches("alarm#19", 100_000L, 300L));
+        assertFalse(receipt.matches("alarm#17", 100_001L, 300L));
+        assertTrue(receipt.matches("alarm#17", 100_000L, 25_201L));
+        assertFalse(receipt.matches("alarm#17", 100_000L, 600_201L));
     }
 
     @Test public void clockIgnoresARecentNotificationPostedBeforeThisAlertStarted() {
@@ -82,11 +79,11 @@ public class NotificationPolicyTest {
             Config.RING, false,
             Config.TIMERS, true
         ));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, options, alert -> true));
-        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.TIMER, options, alert -> true));
+        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, options));
+        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.TIMER, options));
 
         SharedPreferences paused = fakePrefs(Map.of(Config.SyncCategory.CLOCK.key, false, Config.TIMERS, true));
-        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.TIMER, paused, alert -> true));
+        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.TIMER, paused));
     }
 
     @Test public void respectsExplicitMirrorSwitchesAndTheirCategoryMasters() {
@@ -98,17 +95,17 @@ public class NotificationPolicyTest {
             Config.SyncCategory.NOTIFICATIONS.key, true,
             Config.NOTES, false
         ));
-        assertFalse(NotificationPolicy.allows("com.android.mms", null, prefs, alert -> false));
-        assertFalse(NotificationPolicy.allows("com.google.android.apps.messaging", null, prefs, alert -> false));
-        assertFalse(NotificationPolicy.allows("com.android.calendar", null, prefs, alert -> false));
-        assertFalse(NotificationPolicy.allows("com.google.android.calendar", null, prefs, alert -> false));
-        assertFalse(NotificationPolicy.allows(Config.NOTES_APP, null, prefs, alert -> false));
-        assertTrue(NotificationPolicy.allows("com.example.other", null, prefs, alert -> false));
+        assertFalse(NotificationPolicy.allows("com.android.mms", null, prefs));
+        assertFalse(NotificationPolicy.allows("com.google.android.apps.messaging", null, prefs));
+        assertFalse(NotificationPolicy.allows("com.android.calendar", null, prefs));
+        assertFalse(NotificationPolicy.allows("com.google.android.calendar", null, prefs));
+        assertFalse(NotificationPolicy.allows(Config.NOTES_APP, null, prefs));
+        assertTrue(NotificationPolicy.allows("com.example.other", null, prefs));
 
         SharedPreferences paused = fakePrefs(Map.of(Config.MSG, false, Config.CALENDAR, false, Config.NOTES, false));
-        assertTrue(NotificationPolicy.allows("com.android.mms", null, paused, alert -> false));
-        assertTrue(NotificationPolicy.allows("com.android.calendar", null, paused, alert -> false));
-        assertTrue(NotificationPolicy.allows(Config.NOTES_APP, null, paused, alert -> false));
+        assertTrue(NotificationPolicy.allows("com.android.mms", null, paused));
+        assertTrue(NotificationPolicy.allows("com.android.calendar", null, paused));
+        assertTrue(NotificationPolicy.allows(Config.NOTES_APP, null, paused));
     }
 
     private static SharedPreferences fakePrefs(Map<String, Boolean> values) {

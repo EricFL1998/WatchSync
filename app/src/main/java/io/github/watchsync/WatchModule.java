@@ -406,18 +406,7 @@ public final class WatchModule extends XposedModule {
     }
 
     private boolean allowsNotification(Context app, StatusBarNotification notification, SharedPreferences prefs) {
-        return NotificationPolicy.allows(notification, prefs, alert -> {
-            try {
-                if (Config.info(app, Config.SAMSUNG_CLOCK) != null) return false;
-                android.os.Bundle identity = new android.os.Bundle();
-                identity.putString("mirror_key", notification.getKey());
-                identity.putLong("mirror_post", notification.getPostTime());
-                android.os.Bundle receipt = SyncProvider.call(app, "clock_alert_has_delivery", alert.key, identity);
-                return receipt != null && receipt.getBoolean("submitted");
-            } catch (RuntimeException unavailable) {
-                return false;
-            }
-        });
+        return NotificationPolicy.allows(notification, prefs);
     }
 
     void keepPreferenceListener(SharedPreferences prefs, SharedPreferences.OnSharedPreferenceChangeListener listener) {

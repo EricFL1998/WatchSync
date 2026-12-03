@@ -3,7 +3,6 @@ package io.github.watchsync;
 import android.app.Notification;
 import android.content.SharedPreferences;
 import android.service.notification.StatusBarNotification;
-import java.util.function.Predicate;
 
 final class NotificationPolicy {
     static final String XIAOMI_ALARM_CHANNEL = "channel_id_deskclock_alarm";
@@ -58,22 +57,33 @@ final class NotificationPolicy {
             && now - postedAt <= CLOCK_ALERT_MAX_AGE_MS;
     }
 
-    static boolean allows(StatusBarNotification notification, SharedPreferences prefs,
-                          Predicate<ClockAlert> delivered) {
-        return notification == null || allows(notification.getPackageName(), clockAlert(notification), prefs, delivered);
+    static boolean allows(StatusBarNotification notification, SharedPreferences prefs) {
+        return notification == null || allows(notification.getPackageName(), clockAlert(notification), prefs);
     }
 
-    static boolean allows(String pkg, ClockAlert clockAlert, SharedPreferences prefs,
-                          Predicate<ClockAlert> delivered) {
+    static boolean allows(String pkg, ClockAlert clockAlert, SharedPreferences prefs) {
         if (pkg == null || prefs == null) return true;
         String key = notificationKey(pkg);
         if (key != null && Config.categoryOf(key).enabled(prefs) && !prefs.getBoolean(key, true)) return false;
-        if (!Config.CLOCK.equals(pkg) || clockAlert == null) return true;
-        boolean nativeAlertEnabled = switch (clockAlert) {
-            case RING -> Config.enabled(prefs, Config.ALARMS, false) && Config.enabled(prefs, Config.RING, false);
-            case TIMER -> Config.enabled(prefs, Config.TIMERS, false);
+        if (nativeReplaces(pkg, clockAlert, prefs)) return false;
+        return true;
+    }
+
+    /** The Xiaomi notification never reaches the watch once its native sync is enabled. */
+    private static boolean nativeReplaces(String pkg, ClockAlert clockAlert, SharedPreferences prefs) {
+        if (Config.CLOCK.equals(pkg) && clockAlert != null) {
+            return switch (clockAlert) {
+                case RING -> Config.enabled(prefs, Config.ALARMS, false) && Config.enabled(prefs, Config.RING, false);
+                case TIMER -> Config.enabled(prefs, Config.TIMERS, false);
+            };
+        }
+        return switch (pkg) {
+            case "com.android.mms", "com.google.android.apps.messaging" -> Config.enabled(prefs, Config.SMS, false);
+            case "com.android.calendar", "com.xiaomi.calendar", "com.google.android.calendar" ->
+                Config.enabled(prefs, Config.EVENTS, true);
+            case Config.NOTES_APP -> Config.enabled(prefs, Config.TODOS, false);
+            default -> false;
         };
-        return !nativeAlertEnabled || !delivered.test(clockAlert);
     }
 
     private static String notificationKey(String pkg) {
