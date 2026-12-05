@@ -18,6 +18,7 @@ final class WeatherBridge {
     private static final String SAMSUNG_WEATHER = "com.sec.android.daemonapp";
     private static final String LEGACY_PUBLICATION = "weather_published";
     private static final String REMOTE_OWNER = "weather_remote_owner";
+    private static final String QUEUED = "weather_queued";
     private final Context context;
     private final SharedPreferences options;
     private final SharedPreferences ledger;
@@ -70,6 +71,13 @@ final class WeatherBridge {
         if (nodes.size() != 1) return null;
         String node = nodes.iterator().next();
         return (owner == null || owner.equals(node)) && (requester == null || requester.equals(node)) ? node : null;
+    }
+
+    static boolean reportUnchangedForecast(String fingerprint, String previous, boolean force,
+                                           java.util.function.Consumer<String> report) {
+        if (force || !fingerprint.equals(previous)) return false;
+        report.accept(QUEUED);
+        return true;
     }
 
     void start() {
@@ -139,9 +147,15 @@ final class WeatherBridge {
             return false;
         }
         if (!enabled() || hasSamsungWeather()) return false;
-        if (!force && fingerprint.equals(publishedForecast)) return true;
-        if (!transport.nodes().equals(Set.of(node))) return false;
-        if (owner == null && !rememberOwner(node)) return false;
+        if (reportUnchangedForecast(fingerprint, publishedForecast, force, status -> transport.status("weather", status))) return true;
+        if (!transport.nodes().equals(Set.of(node))) {
+            transport.status("weather", "weather_waiting_watch");
+            return false;
+        }
+        if (owner == null && !rememberOwner(node)) {
+            transport.status("weather", "weather_error");
+            return false;
+        }
         boolean enteringRemote = publishedForecast == null;
         if (enteringRemote) send(node, "remote");
         transport.publishWeather(data);
@@ -151,7 +165,7 @@ final class WeatherBridge {
                 if (enabled() && fingerprint.equals(publishedForecast)) publish(node, false, true);
             }), 3, TimeUnit.SECONDS);
         }
-        transport.status("weather", "weather_queued");
+        transport.status("weather", QUEUED);
         return true;
     }
 

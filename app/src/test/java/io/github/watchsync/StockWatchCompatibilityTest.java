@@ -1,5 +1,6 @@
 package io.github.watchsync;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -36,12 +37,31 @@ public class StockWatchCompatibilityTest {
         assertEquals("Screenshots", albums.get(1).title());
     }
 
+    @Test public void requestsPhotoAccessOnlyWhenNoAuthorizedPhotosAreAvailable() {
+        String images = "android.permission.READ_MEDIA_IMAGES";
+        String selected = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED";
+        assertArrayEquals(new String[]{images}, GalleryAlbums.photoPermissionRequest(33, permission -> false));
+        assertArrayEquals(new String[]{images, selected}, GalleryAlbums.photoPermissionRequest(34, permission -> false));
+        assertArrayEquals(new String[0], GalleryAlbums.photoPermissionRequest(34, images::equals));
+        assertArrayEquals(new String[0], GalleryAlbums.photoPermissionRequest(34, selected::equals));
+    }
+
     @Test public void publishesWeatherOnlyToOneWatchAndKeepsTheExistingOwner() {
         assertEquals("watch-a", WeatherBridge.weatherTarget(java.util.Set.of("watch-a"), null, null));
         assertNull(WeatherBridge.weatherTarget(java.util.Set.of(), null, null));
         assertNull(WeatherBridge.weatherTarget(java.util.Set.of("watch-a", "watch-b"), null, "watch-a"));
         assertNull(WeatherBridge.weatherTarget(java.util.Set.of("watch-b"), "watch-a", null));
         assertNull(WeatherBridge.weatherTarget(java.util.Set.of("watch-a"), "watch-a", "watch-b"));
+    }
+
+    @Test public void unchangedForecastRenewsQueuedStatusWithoutResending() {
+        var reports = new java.util.ArrayList<String>();
+        assertTrue(WeatherBridge.reportUnchangedForecast("same", "same", false, reports::add));
+        assertEquals(java.util.List.of("weather_queued"), reports);
+        assertFalse(WeatherBridge.reportUnchangedForecast("same", "old", false, reports::add));
+        assertFalse(WeatherBridge.reportUnchangedForecast("same", null, false, reports::add));
+        assertFalse(WeatherBridge.reportUnchangedForecast("same", "same", true, reports::add));
+        assertEquals(1, reports.size());
     }
 
     @Test public void returnsWeatherFallbackOnlyForCurrentLocationWithoutPhoneWeather() {

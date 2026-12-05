@@ -1,9 +1,13 @@
 package io.github.watchsync;
 
+import android.Manifest.permission;
+import android.app.Activity;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.provider.MediaStore;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,12 +15,16 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 final class GalleryAlbums {
     private static final String MODEL = "com.samsung.android.companionapps.gallery.data.GalleryLocalAlbum";
+    private static final String ALBUM_PICKER = "com.samsung.android.companionapps.gallery.view.GalleryAlbumListActivity";
+    private static final int REQUEST_PHOTO_ACCESS = 0x51CA;
 
     static void install(WatchModule module, ClassLoader loader, Context context) throws ReflectiveOperationException {
         if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) return;
+        WatchModule.safely("Gallery album picker photo permission", () -> installPhotoPermission(module, loader));
         var model = Reflect.type(loader, MODEL);
         var constructor = Reflect.type(loader, MODEL + "$AlbumData").getConstructor(
             String.class, String.class, String.class, long.class, long.class, int.class,
@@ -37,6 +45,50 @@ final class GalleryAlbums {
             }
             return chain.proceed();
         });
+    }
+
+    private static void installPhotoPermission(WatchModule module, ClassLoader loader) throws ReflectiveOperationException {
+        var picker = Reflect.type(loader, ALBUM_PICKER);
+        module.hook(Reflect.method(picker, "onRequestPermissionsResult", int.class, String[].class, int[].class))
+            .intercept(chain -> {
+                Object result = chain.proceed();
+                if (picker.isInstance(chain.getThisObject()) && (int) chain.getArg(0) == REQUEST_PHOTO_ACCESS) {
+                    Activity activity = (Activity) chain.getThisObject();
+                    if (!activity.isFinishing() && !activity.isDestroyed() && photoPermissionRequest(activity).length == 0) {
+                        activity.recreate();
+                    }
+                }
+                return result;
+            });
+        module.hook(Reflect.method(picker, "onCreate", Bundle.class)).intercept(chain -> {
+            Object result = chain.proceed();
+            if (chain.getArg(0) != null) return result;
+            Activity activity = (Activity) chain.getThisObject();
+            String[] requested = photoPermissionRequest(activity);
+            if (requested.length != 0) {
+                activity.getWindow().getDecorView().post(() -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        activity.requestPermissions(requested, REQUEST_PHOTO_ACCESS);
+                    }
+                });
+            }
+            return result;
+        });
+    }
+
+    private static String[] photoPermissionRequest(Context context) {
+        return photoPermissionRequest(Build.VERSION.SDK_INT,
+            name -> context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED);
+    }
+
+    static String[] photoPermissionRequest(int sdk, Predicate<String> granted) {
+        boolean supportsSelectedPhotos = sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+        if (granted.test(permission.READ_MEDIA_IMAGES)
+                || (supportsSelectedPhotos && granted.test(permission.READ_MEDIA_VISUAL_USER_SELECTED))) {
+            return new String[0];
+        }
+        return supportsSelectedPhotos ? new String[]{permission.READ_MEDIA_IMAGES, permission.READ_MEDIA_VISUAL_USER_SELECTED}
+            : new String[]{permission.READ_MEDIA_IMAGES};
     }
 
     private static Index query(Context context, Uri uri) {

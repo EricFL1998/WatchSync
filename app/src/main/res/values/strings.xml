@@ -150,12 +150,12 @@
     <string name="hypermodes_automations_host_unverified">Couldn’t verify the phone app’s signing certificate.</string>
     <string name="hypermodes_automations_signature_mismatch">The installed Modes and Routines app matches neither Samsung nor Watch Sync’s transport signing certificate.</string>
     <string name="hypermodes_automations_transport_unavailable">The Samsung-signed phone app is installed. Native automation sync is unavailable.</string>
-    <string name="hypermodes_transport_ready">Synced to watch via routines transport</string>
+    <string name="hypermodes_transport_ready">Catalog submitted to the routines transport app</string>
     <string name="hypermodes_transport_waiting_watch">Waiting for watch link (ensure GMS is scoped in LSPosed)</string>
     <string name="hypermodes_transport_host_unavailable">Matching routines transport app is not installed</string>
     <plurals name="hypermodes_mode_count">
-        <item quantity="one">%d phone mode</item>
-        <item quantity="other">%d phone modes</item>
+        <item quantity="one">%d mode read on the phone</item>
+        <item quantity="other">%d modes read on the phone</item>
     </plurals>
     <plurals name="hypermodes_routine_count">
         <item quantity="one">%d enabled routine</item>

@@ -150,11 +150,11 @@
     <string name="hypermodes_automations_host_unverified">无法确认手机端应用的签名证书。</string>
     <string name="hypermodes_automations_signature_mismatch">手机端「模式和日常程序」的签名既非三星原版也非 Watch Sync 中转传输签名。</string>
     <string name="hypermodes_automations_transport_unavailable">已安装三星签名的手机端，原生自动化同步尚未接通。</string>
-    <string name="hypermodes_transport_ready">已通过中转传输同步至手表</string>
+    <string name="hypermodes_transport_ready">目录已提交给中转应用</string>
     <string name="hypermodes_transport_waiting_watch">等待中转传输连接手表（请确认已在 LSPosed 勾选 GMS）</string>
     <string name="hypermodes_transport_host_unavailable">未检测到配套的中转传输应用</string>
     <plurals name="hypermodes_mode_count">
-        <item quantity="other">%d 个手机模式</item>
+        <item quantity="other">手机已读取 %d 个模式</item>
     </plurals>
     <plurals name="hypermodes_routine_count">
         <item quantity="other">%d 条已启用的日常程序</item>

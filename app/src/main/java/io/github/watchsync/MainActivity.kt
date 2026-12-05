@@ -653,6 +653,12 @@ class MainActivity : ComponentActivity() {
                                     "weather_error" -> R.string.weather_transport_error
                                     else -> R.string.weather_waiting_bridge
                                 }))
+                                if (runtime.weather == null && supported && watchScoped) {
+                                    ArrowPreference(
+                                        title = getString(R.string.open_wearable),
+                                        onClick = { openApp(PairingPolicy.HOST, Config.WATCH) },
+                                    )
+                                }
                             }
                             val recorderSupported = Config.trustedForSync(xiaomiRecorder, Config.RECORDER_APP)
                             val recorderScoped = binding?.scope?.contains(Config.RECORDER_APP) == true
