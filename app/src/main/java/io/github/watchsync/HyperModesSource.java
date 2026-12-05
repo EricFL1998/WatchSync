@@ -12,6 +12,11 @@ final class HyperModesSource {
     static final String PACKAGE = "io.github.ericfl1998.hypermodes";
     static final String MODES_KEY = "pixel_routines_full_config";
     static final String ROUTINES_KEY = "hypermodes_automations_config";
+    static final String WATCH_MODE_AUTHORITY = PACKAGE + ".provider.watch-modes";
+    static boolean hasBackgroundControl(Context context) {
+        var provider = context.getPackageManager().resolveContentProvider(WATCH_MODE_AUTHORITY, 0);
+        return provider != null && PACKAGE.equals(provider.packageName);
+    }
     private static final int MAX_CONFIG_LENGTH = 512 * 1024;
     private static final long MAX_WATCH_COMMAND_AGE = 30_000L;
     private static final long WATCH_CLOCK_SKEW = 5_000L;

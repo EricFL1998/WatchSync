@@ -36,6 +36,7 @@ final class Config {
     static final String BEDTIME = "bedtime";
     static final String SLEEP_SCHEDULE = "sleep_schedule";
     static final String HYPERMODES_SLEEP = "hypermodes_bedtime"; // Preserve the existing sleep bridge setting.
+    static final String HYPERMODES_CINEMA = "hypermodes_cinema";
     static final String HYPERMODES_MODES = "hypermodes_modes";
     static final String HYPERMODES_AUTOMATIONS = "hypermodes_automations";
     static final String MSG = "messages";
@@ -45,7 +46,7 @@ final class Config {
     static final String EVENT_WRITES = "calendar_event_writes";
     static final String SHIFTS = "xiaomi_shifts";
     static final String SHIFT_ALERTS = "xiaomi_shift_alerts";
-    static final String WEATHER = "xiaomi_weather";
+    static final String WEATHER = "xiaomi_weather_watch_sync";
     static final String RECORDINGS = "xiaomi_recordings";
     static final String NOTES = "notes";
     static final String TODOS = "todos";
@@ -95,7 +96,7 @@ final class Config {
             case ALARMS, RING, TIMERS, BEDTIME, WORLD -> SyncCategory.CLOCK;
             case SMS, MSG -> SyncCategory.MESSAGES;
             case EVENTS, EVENT_WRITES, CALENDAR, SHIFTS, SHIFT_ALERTS -> SyncCategory.CALENDAR;
-            case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP, HYPERMODES_MODES, HYPERMODES_AUTOMATIONS -> SyncCategory.MODES;
+            case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP, HYPERMODES_CINEMA, HYPERMODES_MODES, HYPERMODES_AUTOMATIONS -> SyncCategory.MODES;
             case NOTES, TODOS, TODO_WRITES -> SyncCategory.NOTIFICATIONS;
             case CAMERA_PREVIEW, CAMERA_OPEN, CAMERA_SHUTTER, CAMERA_PROBE -> SyncCategory.CAMERA;
             case RECORDINGS, WEATHER -> SyncCategory.SYSTEM_APPS;

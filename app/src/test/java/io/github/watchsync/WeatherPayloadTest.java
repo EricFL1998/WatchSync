@@ -33,6 +33,8 @@ public class WeatherPayloadTest {
     @Test public void sendsOrderedLocationAndForecastSnapshot() throws Exception {
         var snapshot = snapshot(List.of(SAVED, CURRENT), Map.of("loc", FORECAST, "fav", FORECAST), NOW);
         assertNotNull(snapshot);
+        assertTrue(snapshot.hasCurrentLocation());
+        assertFalse(snapshot(List.of(SAVED), Map.of("fav", FORECAST), NOW).hasCurrentLocation());
         JSONObject dto = decode(snapshot);
         var weathers = dto.getJSONArray("weathers");
         assertEquals(2, weathers.length());

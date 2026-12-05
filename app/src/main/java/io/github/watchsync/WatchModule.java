@@ -296,7 +296,8 @@ public final class WatchModule extends XposedModule {
     }
 
     private void installWatch(ClassLoader loader, SharedPreferences prefs, Context app) {
-        safely("Xiaomi weather preview", wear.weather::start);
+        safely("Xiaomi weather sync", wear.weather::start);
+        installFeature("watch weather requests", () -> wear.weather.installRequestHook(this, loader));
         installMessages(loader, "com.samsung.android.companionapps.alarm.sync.AlarmSyncService", false);
         installMessages(loader, "com.samsung.android.companionapps.timer.sync.TimerSyncService", true);
         safely("refresh stock watch connection", () -> {
@@ -347,15 +348,16 @@ public final class WatchModule extends XposedModule {
         });
         safely("native Xiaomi SMS", () -> MessagesBridge.install(this, loader, app, prefs));
         safely("native calendar", () -> CalendarBridge.install(this, loader, app, prefs));
+        installFeature("Android gallery albums", () -> GalleryAlbums.install(this, loader, app));
         installFeature("Xiaomi todos", () -> ReminderBridge.installPlugin(this, app, loader, prefs));
         installFeature("Watch recordings", () -> RecordingBridge.installPlugin(this, app, loader, prefs));
-        safely("watch bedtime hook", () -> {
+        safely("watch modes hook", () -> {
             Class<?> listener = Reflect.type(loader,
                 "com.samsung.android.companionservice.settings.SettingsWearableListenerService");
             hook(Reflect.method(listener, "processDataItem", Reflect.type(loader, WearBridge.GMS + "r")))
                 .intercept(chain -> {
                     Object result = chain.proceed();
-                    safely("read watch bedtime", () -> wear.onHyperModesBedtimeItem(chain.getArg(0)));
+                    safely("read watch mode", () -> wear.onHyperModesWatchItem(chain.getArg(0)));
                     return result;
                 });
         });

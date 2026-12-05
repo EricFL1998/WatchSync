@@ -1,0 +1,55 @@
+package io.github.watchsync;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class StockWatchCompatibilityTest {
+    @Test public void acceptsOnlyFreshWatchOwnedModeStates() {
+        String theater = "/w_module_sec_watch_setting/advanced/theater_mode/enabled";
+        long now = 1700000000000L;
+        assertEquals("cinema", WearBridge.watchModeId(theater, "watch", now, now));
+        assertNull(WearBridge.watchModeId(theater, "phone", now, now));
+        assertNull(WearBridge.watchModeId(theater, "watch", 0, now));
+        assertNull(WearBridge.watchModeId(theater, "watch", now - 31_000, now));
+        assertNull(WearBridge.watchModeId(theater + "/other", "watch", now, now));
+        assertEquals("bedtime", WearBridge.watchModeId(
+            "/w_module_sec_watch_setting/bedtime/turn_on_now", "watch", now, now));
+    }
+
+    @Test public void groupsOnlyPhotosWithAUsableBucketAndKeepsNewestCover() {
+        var index = new GalleryAlbums.Index();
+        index.add("42", "Camera", "/DCIM/Camera/a.jpg", 13, 4);
+        index.add("42", "Camera", "/DCIM/Camera/b.jpg", 10, 5);
+        index.add("42", "Camera", "/DCIM/Camera/c.jpg", 11, 5);
+        index.add("-8", null, "/Pictures/Screenshots/a.png", 20, 3);
+        index.add(null, "Unknown", null, 24, 8);
+        var albums = index.albums();
+        assertEquals(2, albums.size());
+        assertEquals("SAGalleryLocalAlbum:42", albums.get(0).id());
+        assertEquals("/DCIM/Camera/c.jpg", albums.get(0).cover());
+        assertEquals(11L, albums.get(0).imageId());
+        assertEquals(3, albums.get(0).count());
+        assertEquals("Screenshots", albums.get(1).title());
+    }
+
+    @Test public void publishesWeatherOnlyToOneWatchAndKeepsTheExistingOwner() {
+        assertEquals("watch-a", WeatherBridge.weatherTarget(java.util.Set.of("watch-a"), null, null));
+        assertNull(WeatherBridge.weatherTarget(java.util.Set.of(), null, null));
+        assertNull(WeatherBridge.weatherTarget(java.util.Set.of("watch-a", "watch-b"), null, "watch-a"));
+        assertNull(WeatherBridge.weatherTarget(java.util.Set.of("watch-b"), "watch-a", null));
+        assertNull(WeatherBridge.weatherTarget(java.util.Set.of("watch-a"), "watch-a", "watch-b"));
+    }
+
+    @Test public void returnsWeatherFallbackOnlyForCurrentLocationWithoutPhoneWeather() {
+        String location = "weather_message_add_current_location";
+        assertTrue(WeatherBridge.needsLocationFallback(false, false, location, ""));
+        assertFalse(WeatherBridge.needsLocationFallback(false, true, location, ""));
+        assertFalse(WeatherBridge.needsLocationFallback(true, false, location, ""));
+        assertFalse(WeatherBridge.needsLocationFallback(false, false, location, "city"));
+        assertFalse(WeatherBridge.needsLocationFallback(false, false, "weather_message_refresh", ""));
+    }
+}

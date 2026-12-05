@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="io.github.ericfl1998.hypermodes.permission.WATCH_MODE_CONTROL" />
     <queries>
         <package android:name="com.android.deskclock" />
         <package android:name="io.github.ericfl1998.hypermodes" />

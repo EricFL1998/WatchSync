@@ -59,7 +59,8 @@ final class HyperModesHook {
                     String action = command.getString("action", "");
                     if ("mode".equals(action)) {
                         String modeId = command.getString("mode_id");
-                        if (!RoutinesTransportCodec.allowsWatchModeCommand(modeId,
+                        if (!HyperModesSource.freshWatchCommand(command.getLong("issued_at"), System.currentTimeMillis())
+                                || !RoutinesTransportCodec.allowsWatchModeCommand(modeId,
                                 Config.enabled(preferences, Config.HYPERMODES_MODES, false),
                                 Config.sleepSyncEnabled(preferences))) continue;
                         applyModeCommand(context, loader, modeId, command.getBoolean("active"));

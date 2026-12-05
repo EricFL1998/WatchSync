@@ -39,8 +39,10 @@ public final class SyncProvider extends ContentProvider {
     private final EnumMap<NotificationPolicy.ClockAlert, NotificationPolicy.ClockReceipt> clockReceipts =
         new EnumMap<>(NotificationPolicy.ClockAlert.class);
     private final ArrayDeque<Bundle> hyperModesCommands = new ArrayDeque<>();
+    private final java.util.concurrent.ExecutorService hyperModesWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Bundle hyperModesBedtimeCommand;
     private long lastHyperModesCommandAt;
+    static final String ALLOW_CINEMA = "allow_hypermodes_cinema";
     private long nextCommandId = 0;
     private final CameraShutterSlot cameraShutter = new CameraShutterSlot();
     private Bundle previewRequest;
@@ -73,16 +75,53 @@ public final class SyncProvider extends ContentProvider {
         return true;
     }
 
-    private synchronized void enqueueHyperModesModeCommand(String modeId, boolean active, long issuedAt) {
-        if (modeId == null || modeId.isBlank()) return;
+    private enum ModeSource { ROUTINES, BEDTIME, CINEMA }
+
+    private void enqueueHyperModesModeCommand(String modeId, boolean active, long issuedAt) {
+        hyperModesWorker.execute(() -> dispatchHyperModesMode(modeId, active, issuedAt, ModeSource.ROUTINES));
+    }
+
+    private void dispatchHyperModesMode(String modeId, boolean active, long issuedAt, ModeSource source) {
         if (!HyperModesSource.freshWatchCommand(issuedAt, System.currentTimeMillis())) return;
-        while (hyperModesCommands.size() >= 16) hyperModesCommands.removeFirst();
+        boolean allowed = switch (source) {
+            case CINEMA -> state.getBoolean(ALLOW_CINEMA, false);
+            case BEDTIME -> state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false);
+            case ROUTINES -> RoutinesTransportCodec.allowsWatchModeCommand(modeId,
+                state.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false),
+                state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false));
+        };
+        if (!allowed || !HyperModesSource.isSupported(context)) return;
+        try {
+            if (!HyperModesSource.hasBackgroundControl(context)) {
+                if (source != ModeSource.CINEMA) enqueueLegacyHyperModesMode(modeId, active, issuedAt, source == ModeSource.BEDTIME);
+                return;
+            }
+            Bundle request = new Bundle();
+            request.putBoolean("active", active);
+            request.putLong("issued_at", issuedAt);
+            Uri endpoint = Uri.parse("content://" + HyperModesSource.WATCH_MODE_AUTHORITY);
+            Bundle response = context.getContentResolver().call(endpoint, "set_mode", modeId, request);
+            if (response != null && response.getBoolean("applied")) {
+                notifyAt(HYPERMODES_EVENT);
+                routinesBridge.scheduleSync(false);
+            }
+        } catch (RuntimeException unavailable) {
+            android.util.Log.w("WatchSync", "HyperModes background mode control unavailable", unavailable);
+        }
+    }
+
+    private synchronized void enqueueLegacyHyperModesMode(String modeId, boolean active, long issuedAt, boolean nativeBedtime) {
         Bundle cmd = new Bundle();
-        cmd.putString("action", "mode");
-        cmd.putString("mode_id", modeId);
         cmd.putBoolean("active", active);
         cmd.putLong("issued_at", issuedAt);
-        hyperModesCommands.addLast(cmd);
+        if (nativeBedtime) {
+            hyperModesBedtimeCommand = cmd;
+        } else {
+            cmd.putString("action", "mode");
+            cmd.putString("mode_id", modeId);
+            while (hyperModesCommands.size() >= 16) hyperModesCommands.removeFirst();
+            hyperModesCommands.addLast(cmd);
+        }
         notifyAt(HYPERMODES_COMMAND_EVENT);
     }
 
@@ -189,16 +228,22 @@ public final class SyncProvider extends ContentProvider {
                 }
                 case "hypermodes_queue_bedtime" -> {
                     require(plugin);
-                    if (!HyperModesSource.isSupported(context)) return Bundle.EMPTY;
-                    if (extras == null || !extras.containsKey("active")) return Bundle.EMPTY;
+                    if (!state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false)
+                            || extras == null || !extras.containsKey("active")) return Bundle.EMPTY;
                     long time = extras.getLong("issued_at");
                     if (time <= lastHyperModesCommandAt
                             || !HyperModesSource.freshWatchCommand(time, System.currentTimeMillis())) return Bundle.EMPTY;
                     lastHyperModesCommandAt = time;
-                    hyperModesBedtimeCommand = new Bundle();
-                    hyperModesBedtimeCommand.putBoolean("active", extras.getBoolean("active"));
-                    hyperModesBedtimeCommand.putLong("issued_at", time);
-                    notifyAt(HYPERMODES_COMMAND_EVENT);
+                    boolean active = extras.getBoolean("active");
+                    hyperModesWorker.execute(() -> dispatchHyperModesMode("bedtime", active, time, ModeSource.BEDTIME));
+                }
+                case "hypermodes_queue_cinema" -> {
+                    require(plugin);
+                    if (!state.getBoolean(ALLOW_CINEMA, false) || extras == null
+                            || !(extras.get("active") instanceof Boolean active)) return Bundle.EMPTY;
+                    long time = extras.getLong("issued_at");
+                    if (!HyperModesSource.freshWatchCommand(time, System.currentTimeMillis())) return Bundle.EMPTY;
+                    hyperModesWorker.execute(() -> dispatchHyperModesMode("cinema", active, time, ModeSource.CINEMA));
                 }
                 case "hypermodes_take_bedtime" -> {
                     require(HyperModesSource.PACKAGE.equals(caller)
@@ -223,6 +268,10 @@ public final class SyncProvider extends ContentProvider {
                             extras.getInt("execution_status", -2)
                         );
                     }
+                }
+                case "routines_modes_changed" -> {
+                    require(plugin);
+                    if (state.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false)) routinesBridge.scheduleSync(false);
                 }
                 case "routines_sync" -> {
                     require(own);
@@ -566,13 +615,15 @@ public final class SyncProvider extends ContentProvider {
         long identity = Binder.clearCallingIdentity();
         try {
             require(Config.trustedForSync(Config.info(context, caller), Config.WATCH));
-            if (!state.getBoolean("allow_weather", false)
+            if (!state.getBoolean(WeatherBridge.ALLOW_SYNC, false)
                     || !Config.trustedForSync(Config.info(context, Config.WEATHER_APP), Config.WEATHER_APP)) return Bundle.EMPTY;
             try {
                 var snapshot = XiaomiWeather.read(context);
-                if (snapshot == null || !state.getBoolean("allow_weather", false)) return Bundle.EMPTY;
+                if (snapshot == null || !state.getBoolean(WeatherBridge.ALLOW_SYNC, false)) return Bundle.EMPTY;
                 var result = new Bundle();
-                result.putBoolean("ready", true);
+                result.putByteArray("weather_dto", snapshot.data());
+                result.putString("fingerprint", snapshot.fingerprint());
+                result.putBoolean("current_location", snapshot.hasCurrentLocation());
                 return result;
             } catch (java.io.IOException | RuntimeException unavailable) {
                 return Bundle.EMPTY;

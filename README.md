@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.29**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.30**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -45,7 +45,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ## 系统应用接入
 
-在 LSPosed 为 Watch Sync 勾选官方签名的 HyperModes 和 Galaxy Watch 插件。手表控制手机时需要 HyperModes 进程运行，可先打开一次 HyperModes。手表请求调用 HyperModes 自身的配置提交逻辑，HyperModes 再执行睡眠模式。手机后台触发的状态由系统设置监听器接收。
+在 LSPosed 为 Watch Sync 勾选官方签名的 HyperModes 和 Galaxy Watch 插件。HyperModes 4.0.3 及以上支持后台模式控制，可在「同步 → 模式」开启影院模式联动。手表原生影院模式的开启和关闭会联动手机端的影院模式。手机后台触发的睡眠状态仍由系统设置监听器接收。
 
 新版 HyperModes 记录配置版本、保存修订号和模式切换时间，旧配置仍可读取。当前的小米配对方案提供睡眠状态通道。手表原生自定义模式列表、反向启停和自动化清单与运行请求需要可用的三星「模式和日常程序」手机端来收发。
 
@@ -61,7 +61,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 在 LSPosed 选择小米录音机及 Galaxy Watch 插件，开启 **同步 → 小米系统应用 → 导入手表录音**，打开一次录音机，并在手表使用三星原生传输。模块会验证内容，再单向、去重地添加至小米录音机。无法访问时，三星原有传输仍可使用。等待导入的元数据七天后过期，校验过但没有可播放音频的项目会移出队列。重启后的访问仍待配对验证。
 
-小米天气联动提供可选的手机预览，校验收藏城市顺序、实时天气、逐小时及逐日预报，并转换三星天气的图标和描述。手表下发暂停，因为三星远程模式可能替换原有城市。升级时，模块仅在能确认来源时清理自己的旧天气数据。已切到远程模式的手表仍需要能保留已有城市的恢复路径。
+在「同步 → 小米系统应用」开启「同步小米天气 · 测试版」，可将小米天气的定位城市、收藏城市、实时天气、逐小时和逐日预报发送到手表原生三星天气。升级后此项默认关闭。开启后请在小米天气中管理城市，表端单独收藏的城市可能被三星天气替换。关闭后模块会在原手表连接时恢复独立天气，旧的表端收藏不会自动恢复。
 
 ### 小米笔记待办
 
@@ -123,7 +123,9 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 适配自 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) 与 [SH Bridge 2.0.0（MIT）](https://github.com/LJLlw/SH-Bridge/tree/e79fd4df1ac410d3ee842c7963a225b546a2623f)，原始许可证已随源码和 APK 附带。
 
-## 配对健康检查
+## 一键设置
+
+首页默认折叠「一键设置」。展开后可运行一键配置配对应用，并查看权限与后台设置的检查结果。
 
 在 **状态** 页点按 **一键配置配对应用** 并在 Root 管理器中确认。模块会查找已安装的 Wear OS 中国版或国际版、Galaxy Wearable、对应或统一版手表管理器、三星健康以及三星健康监测器。授权前会校验签名。多个管理器同时存在时，优先使用唯一正在运行的版本。手表管理器由 Galaxy Wearable 的配对流程安装，一键准备支持的管理器范围大于具体的同步适配范围。
 

@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
         val samsungHealth = remember(revision) { Config.info(this, Config.SAMSUNG_HEALTH) }
         val healthService = remember(revision) { Config.info(this, Config.HEALTH_SERVICE) }
         val hyperModesInstalled = remember(revision) { HyperModesSource.isSupported(this) }
+        val hyperModesBackgroundControl = remember(revision) { HyperModesSource.hasBackgroundControl(this) }
         val routinesHostStatus = remember(revision) { Config.routinesHostStatusOf(this) }
         val routinesTransportReady = routinesHostStatus == Config.RoutinesHostStatus.TRANSPORT_READY
         val stockClock = remember(revision) { Config.info(this, Config.SAMSUNG_CLOCK) }
@@ -292,7 +293,9 @@ class MainActivity : ComponentActivity() {
                         ConnectionCard(connection, message) { checkSetup() }
                     }
                     item("pairing_health") {
-                        PairingHealth(binding, revision)
+                        ExpandableGroup(R.string.pairing_setup, getString(R.string.pairing_group_summary), expanded, ::toggleCategory) {
+                            PairingHealth(binding, revision)
+                        }
                     }
                     item("requirements") {
                         SettingsGroup(getString(R.string.section_module)) {
@@ -416,6 +419,12 @@ class MainActivity : ComponentActivity() {
                                     summary = getString(R.string.install_hypermodes_summary),
                                     onClick = { activity.openRelease("https://github.com/EricFL1998/HyperModes/releases/latest") },
                                 )
+                            } else if (!hyperModesBackgroundControl && (sleepSyncEnabled || hyperModesModesEnabled)) {
+                                ArrowPreference(
+                                    title = getString(R.string.hypermodes_background_update),
+                                    summary = getString(R.string.hypermodes_background_update_summary),
+                                    onClick = { activity.openRelease("https://github.com/EricFL1998/HyperModes/releases/latest") },
+                                )
                             }
                             if (Config.info(activity, "com.samsung.android.app.routines") == null) {
                                 ArrowPreference(
@@ -460,6 +469,15 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                            Feature(
+                                preferences, Config.HYPERMODES_CINEMA, getString(R.string.hypermodes_cinema),
+                                getString(when {
+                                    !hyperModesInstalled -> R.string.hypermodes_missing
+                                    !hyperModesBackgroundControl -> R.string.hypermodes_background_update_summary
+                                    else -> R.string.hypermodes_cinema_summary
+                                }),
+                                available = notificationsAvailable && hyperModesInstalled && hyperModesBackgroundControl,
+                            )
                             Feature(
                                 preferences,
                                 Config.HYPERMODES_MODES,
@@ -621,11 +639,13 @@ class MainActivity : ComponentActivity() {
                                     else -> R.string.xiaomi_weather_summary
                                 }),
                                 available = weatherSupported && supported && watchScoped)
-                            if (weatherEnabled) {
+                            if (weatherEnabled || runtime.weather == "weather_restore_pending") {
                                 BasicComponent(title = getString(when (runtime.weather) {
                                     "waiting_forecast" -> R.string.weather_waiting_forecast
-                                    "weather_preview_ready" -> R.string.weather_preview_ready
-                                    "weather_legacy_pending" -> R.string.weather_legacy_pending
+                                    "weather_queued" -> R.string.weather_queued
+                                    "weather_waiting_watch" -> R.string.weather_waiting_watch
+                                    "weather_restore_pending" -> R.string.weather_restore_pending
+                                    "weather_native_phone" -> R.string.weather_native_phone
                                     "weather_error" -> R.string.weather_transport_error
                                     else -> R.string.weather_waiting_bridge
                                 }))
@@ -1027,85 +1047,83 @@ class MainActivity : ComponentActivity() {
         val rows = report?.let { with(PairingSetup) { it.rows() } }.orEmpty()
         val managed = PairingSetup.managed
 
-        SettingsGroup(getString(R.string.pairing_setup)) {
-            ArrowPreference(
-                title = getString(R.string.pairing_prepare),
-                summary = if (PairingSetup.running) getString(R.string.pairing_in_progress)
-                    else getString(R.string.pairing_prepare_summary),
-                enabled = !PairingSetup.running,
-                onClick = {
-                    PairingSetup.prepare(this, binding?.preferences) { packages ->
-                        if (packages.isNotEmpty() && options != null) {
-                            runCatching {
-                                val change = options.edit().putStringSet(PairingPolicy.MANAGED, packages)
-                                if (supported && scoped && !options.contains(PairingPolicy.NATIVE_POLICY)) {
-                                    change.putBoolean(PairingPolicy.NATIVE_POLICY, true)
-                                }
-                                if (PairingPolicy.shouldAutoEnableWearableSimPatch(
-                                        packages, options.contains(PairingPolicy.WEARABLE_SIM_PATCH))) {
-                                    change.putBoolean(PairingPolicy.WEARABLE_SIM_PATCH, true)
-                                }
-                                change.commit()
+        ArrowPreference(
+            title = getString(R.string.pairing_prepare),
+            summary = if (PairingSetup.running) getString(R.string.pairing_in_progress)
+                else getString(R.string.pairing_prepare_summary),
+            enabled = !PairingSetup.running,
+            onClick = {
+                PairingSetup.prepare(this, binding?.preferences) { packages ->
+                    if (packages.isNotEmpty() && options != null) {
+                        runCatching {
+                            val change = options.edit().putStringSet(PairingPolicy.MANAGED, packages)
+                            if (supported && scoped && !options.contains(PairingPolicy.NATIVE_POLICY)) {
+                                change.putBoolean(PairingPolicy.NATIVE_POLICY, true)
                             }
+                            if (PairingPolicy.shouldAutoEnableWearableSimPatch(
+                                    packages, options.contains(PairingPolicy.WEARABLE_SIM_PATCH))) {
+                                change.putBoolean(PairingPolicy.WEARABLE_SIM_PATCH, true)
+                            }
+                            change.commit()
                         }
-                        checkSetup(keepMessage = true)
                     }
-                },
+                    checkSetup(keepMessage = true)
+                }
+            },
+        )
+        if (attempt?.has("problem") == true) {
+            BasicComponent(
+                title = getString(R.string.pairing_problem),
+                summary = pairingProblem(attempt.optString("problem")),
             )
-            if (attempt?.has("problem") == true) {
-                BasicComponent(
-                    title = getString(R.string.pairing_problem),
-                    summary = pairingProblem(attempt.optString("problem")),
-                )
-            } else if (report != null && rows.isEmpty()) {
-                BasicComponent(title = getString(R.string.pairing_no_apps), summary = getString(R.string.pairing_no_apps_summary))
-            }
-            for (row in rows) {
-                val pkg = row.optString("package")
-                BasicComponent(title = pairingAppName(pkg), summary = pairingAppSummary(row, report))
-            }
-            SwitchPreference(
-                title = getString(R.string.pairing_boot),
-                summary = getString(R.string.pairing_boot_summary),
-                checked = PairingSetup.reapplyAtBoot,
-                enabled = PairingSetup.reapplyAtBoot || managed.isNotEmpty(),
-                onCheckedChange = { PairingSetup.setBoot(this, it) },
-            )
-            SwitchPreference(
-                title = getString(R.string.pairing_powerkeeper),
-                summary = when {
-                    !supported -> getString(R.string.pairing_powerkeeper_version)
-                    !scoped -> getString(R.string.pairing_powerkeeper_scope)
-                    else -> getString(R.string.pairing_powerkeeper_summary)
-                },
-                checked = hookEnabled,
-                enabled = options != null && (hookEnabled || supported && scoped && managed.isNotEmpty()),
-                onCheckedChange = { value ->
-                    runCatching {
-                        val change = options?.edit()?.putBoolean(PairingPolicy.NATIVE_POLICY, value)
-                        if (value) change?.putStringSet(PairingPolicy.MANAGED, managed)
-                        change?.commit()
-                    }
-                    revision++
-                },
-            )
-            SwitchPreference(
-                title = getString(R.string.pairing_wearable_sim_patch),
-                summary = when {
-                    !wearableInstalled -> getString(R.string.pairing_wearable_missing)
-                    !wearableScoped -> getString(R.string.pairing_wearable_scope)
-                    else -> getString(R.string.pairing_wearable_sim_patch_summary)
-                },
-                checked = wearableSimPatchEnabled,
-                enabled = options != null && (wearableSimPatchEnabled || (wearableInstalled && wearableScoped)),
-                onCheckedChange = { value ->
-                    runCatching {
-                        options?.edit()?.putBoolean(PairingPolicy.WEARABLE_SIM_PATCH, value)?.commit()
-                    }
-                    revision++
-                },
-            )
+        } else if (report != null && rows.isEmpty()) {
+            BasicComponent(title = getString(R.string.pairing_no_apps), summary = getString(R.string.pairing_no_apps_summary))
         }
+        for (row in rows) {
+            val pkg = row.optString("package")
+            BasicComponent(title = pairingAppName(pkg), summary = pairingAppSummary(row, report))
+        }
+        SwitchPreference(
+            title = getString(R.string.pairing_boot),
+            summary = getString(R.string.pairing_boot_summary),
+            checked = PairingSetup.reapplyAtBoot,
+            enabled = PairingSetup.reapplyAtBoot || managed.isNotEmpty(),
+            onCheckedChange = { PairingSetup.setBoot(this, it) },
+        )
+        SwitchPreference(
+            title = getString(R.string.pairing_powerkeeper),
+            summary = when {
+                !supported -> getString(R.string.pairing_powerkeeper_version)
+                !scoped -> getString(R.string.pairing_powerkeeper_scope)
+                else -> getString(R.string.pairing_powerkeeper_summary)
+            },
+            checked = hookEnabled,
+            enabled = options != null && (hookEnabled || supported && scoped && managed.isNotEmpty()),
+            onCheckedChange = { value ->
+                runCatching {
+                    val change = options?.edit()?.putBoolean(PairingPolicy.NATIVE_POLICY, value)
+                    if (value) change?.putStringSet(PairingPolicy.MANAGED, managed)
+                    change?.commit()
+                }
+                revision++
+            },
+        )
+        SwitchPreference(
+            title = getString(R.string.pairing_wearable_sim_patch),
+            summary = when {
+                !wearableInstalled -> getString(R.string.pairing_wearable_missing)
+                !wearableScoped -> getString(R.string.pairing_wearable_scope)
+                else -> getString(R.string.pairing_wearable_sim_patch_summary)
+            },
+            checked = wearableSimPatchEnabled,
+            enabled = options != null && (wearableSimPatchEnabled || (wearableInstalled && wearableScoped)),
+            onCheckedChange = { value ->
+                runCatching {
+                    options?.edit()?.putBoolean(PairingPolicy.WEARABLE_SIM_PATCH, value)?.commit()
+                }
+                revision++
+            },
+        )
         val boot = PairingSetup.bootReport
         if (boot != null) {
             val checkedAt = boot.optLong("checkedAt")
@@ -1113,16 +1131,15 @@ class MainActivity : ComponentActivity() {
             val heading = if (checkedAt > 0L) "$title · " + android.text.format.DateUtils.formatDateTime(
                 this, checkedAt, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME,
             ) else title
-            SettingsGroup(heading) {
-                val bootRows = with(PairingSetup) { boot.rows() }
-                if (boot.has("problem")) {
-                    BasicComponent(title = getString(R.string.pairing_boot_failed),
-                        summary = pairingProblem(boot.optString("problem")))
-                } else {
-                    for (row in bootRows) {
-                        BasicComponent(title = pairingAppName(row.optString("package")),
-                            summary = pairingAppSummary(row, boot, bootRun = true))
-                    }
+            BasicComponent(title = heading)
+            val bootRows = with(PairingSetup) { boot.rows() }
+            if (boot.has("problem")) {
+                BasicComponent(title = getString(R.string.pairing_boot_failed),
+                    summary = pairingProblem(boot.optString("problem")))
+            } else {
+                for (row in bootRows) {
+                    BasicComponent(title = pairingAppName(row.optString("package")),
+                        summary = pairingAppSummary(row, boot, bootRun = true))
                 }
             }
         }
@@ -1355,9 +1372,9 @@ class MainActivity : ComponentActivity() {
         if (key == Config.DND || key == Config.SyncCategory.MODES.key) {
             updateWatchDndPermission(preferences)
         }
-        if (key == Config.HYPERMODES_SLEEP || key == Config.HYPERMODES_MODES
+        if (key == Config.HYPERMODES_SLEEP || key == Config.HYPERMODES_MODES || key == Config.HYPERMODES_CINEMA
             || key == Config.HYPERMODES_AUTOMATIONS || key == Config.SyncCategory.MODES.key) {
-            updateRoutinesTransportPermissions(preferences, force = value)
+            updateRoutinesTransportPermissions(preferences, force = value && key != Config.HYPERMODES_CINEMA)
         }
         if (key == Config.WEATHER || key == Config.SyncCategory.SYSTEM_APPS.key) {
             local.edit().remove("status_weather").remove("status_time_weather").apply()
@@ -1377,15 +1394,19 @@ class MainActivity : ComponentActivity() {
 
     private fun updateWeatherPermission(preferences: SharedPreferences) {
         val allowed = Config.enabled(preferences, Config.WEATHER, false)
-        if (local.getBoolean("allow_weather", false) != allowed) {
-            local.edit().putBoolean("allow_weather", allowed).apply()
+        if (local.getBoolean(WeatherBridge.ALLOW_SYNC, false) != allowed) {
+            local.edit().putBoolean(WeatherBridge.ALLOW_SYNC, allowed).apply()
         }
     }
 
     private fun updateRoutinesTransportPermissions(preferences: SharedPreferences, force: Boolean) {
         val allowModes = Config.enabled(preferences, Config.HYPERMODES_MODES, false)
         val allowSleep = Config.sleepSyncEnabled(preferences)
+        val allowCinema = Config.enabled(preferences, Config.HYPERMODES_CINEMA, false)
         val allowAutomations = Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false)
+        if (local.getBoolean(SyncProvider.ALLOW_CINEMA, false) != allowCinema) {
+            local.edit().putBoolean(SyncProvider.ALLOW_CINEMA, allowCinema).apply()
+        }
         val changed = local.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false) != allowModes
             || local.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false) != allowSleep
             || local.getBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, false) != allowAutomations

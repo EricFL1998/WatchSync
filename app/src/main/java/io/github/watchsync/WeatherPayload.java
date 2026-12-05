@@ -34,7 +34,7 @@ final class WeatherPayload {
     private static final String CITY_PREFIX = "xiaomi:";
     private static final int MAX_LEGACY_JSON = 2_000_000;
     record City(String id, String name, int position, boolean current) { }
-    record Snapshot(byte[] data, String fingerprint) { }
+    record Snapshot(byte[] data, String fingerprint, boolean hasCurrentLocation) { }
     private record Condition(int code, int dayIcon, int nightIcon, String english, String chinese) { }
 
     static Snapshot snapshot(List<City> cities, Map<String, String> forecasts, long now, Locale locale) throws IOException {
@@ -64,7 +64,7 @@ final class WeatherPayload {
             if (bytes.size() > MAX_DATA_BYTES) return null;
             String fingerprint = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
                 .digest(weathers.toString().getBytes(StandardCharsets.UTF_8)));
-            return new Snapshot(bytes.toByteArray(), fingerprint);
+            return new Snapshot(bytes.toByteArray(), fingerprint, keys.contains(CURRENT_LOCATION));
         } catch (JSONException | DateTimeParseException invalid) {
             return null;
         } catch (NoSuchAlgorithmException impossible) {

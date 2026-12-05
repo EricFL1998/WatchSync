@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.29. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.30. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -58,11 +58,13 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 
 The Samsung plugin exposes distinct transports for Reminder records, Camera Controller, Gallery and Voice Recorder. The built-in categories link to Galaxy Wearable for the flows it already supports. These flows can vary by firmware, region and permissions.
 
-Add the officially signed HyperModes app and the Galaxy Watch plugin to the Watch Sync scope in LSPosed. Open HyperModes to start its process for watch controls. Incoming sleep changes use HyperModes’ configuration commit, after which HyperModes applies its sleep mode. A settings observer picks up phone changes from background triggers.
+Add the officially signed HyperModes app and the Galaxy Watch plugin to the Watch Sync scope in LSPosed. HyperModes 4.0.3 and later support mode control in the background. Enable **Theater mode** under **Sync → Modes** to control Cinema mode on the phone from the watch’s Theater mode. A settings observer picks up sleep-mode changes triggered on the phone in the background.
 
 The updated HyperModes schema records a version, a revision, and the last active-mode change time. Watch Sync also reads legacy configurations. The current Xiaomi pairing path supports sleep state. The native custom-mode catalog, controls from the watch, and routine lists and run requests require a compatible Samsung Modes and Routines phone host for transport.
 
 Sync modes and Sync automations appear under Modes and require a working native Samsung sync connection.
+
+Enable **Sync → Xiaomi system apps → Sync Xiaomi Weather · Beta** to send the current location, saved cities, and forecasts to Samsung Weather on your watch. This setting defaults to off after upgrading. Samsung Weather can replace cities saved only on the watch, so manage cities in Xiaomi Weather while sync is enabled. Turning sync off restores standalone weather when the same watch reconnects. Previously replaced cities are not restored automatically.
 
 ### Calendar shifts and recording imports
 

@@ -27,6 +27,7 @@ final class WearBridge {
     static final String GMS = "com.google.android.gms.wearable.";
     static final String DND_PATH = "/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now";
     private static final String BEDTIME_STATE_PATH = "/w_module_sec_watch_setting/bedtime/turn_on_now";
+    private static final String THEATER_STATE_PATH = "/w_module_sec_watch_setting/advanced/theater_mode/enabled";
     private static final String BEDTIME_SYNC_PATH = "/w_module_sec_watch_setting/bedtime/sync_bedtime_mode";
     private static final String HYPERMODES_BEDTIME_OWNER = "hypermodes_bedtime_owner";
     private static final String ALARM_ITEM = "/c_alarm/item/";
@@ -110,11 +111,13 @@ final class WearBridge {
         WatchModule.safely("HyperModes observer", () -> context.getContentResolver().registerContentObserver(
             Settings.Global.getUriFor(HyperModesSource.MODES_KEY), false, ClockBridge.observe(() -> {
                 refreshHyperModes();
+                refreshRoutinesModes();
             })));
         WatchModule.safely("HyperModes hook observer", () -> context.getContentResolver().registerContentObserver(
             SyncProvider.HYPERMODES_EVENT, false, ClockBridge.observe(this::refreshHyperModes)));
         WatchModule.safely("stock Watch7 camera observer", stockCamera::attach);
         options.registerOnSharedPreferenceChangeListener(optionListener);
+        refreshRoutinesModes();
         // New Watch connections may come while neither phone application UI is open.
         worker.scheduleWithFixedDelay(this::reconcileSafely, 1, 40, TimeUnit.SECONDS);
     }
@@ -123,9 +126,12 @@ final class WearBridge {
 
     void onConnectionChanged() {
         hyperModesConnectionVersion.incrementAndGet();
-        worker.schedule(this::reconcileSafely, 2, TimeUnit.SECONDS);
+        worker.schedule(() -> {
+            refreshRoutinesModes();
+            reconcileSafely();
+        }, 2, TimeUnit.SECONDS);
         stockCamera.refreshAfterConnection();
-        weather.refresh();
+        weather.connectionChanged();
     }
 
     private boolean on(String key) { return Config.enabled(options, key, false); }
@@ -488,6 +494,12 @@ final class WearBridge {
         status("modes", "dnd_queued");
     }
 
+    private void refreshRoutinesModes() {
+        if (!on(Config.HYPERMODES_MODES)) return;
+        hyperModesWorker.execute(() -> WatchModule.safely("refresh native modes catalog", () ->
+            SyncProvider.call(context, "routines_modes_changed", null, null)));
+    }
+
     private void refreshHyperModes() {
         if (sleepSyncOn() || lastHyperModesStatus != null || ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
             if (!hyperModesRefreshQueued.compareAndSet(false, true)) return;
@@ -595,28 +607,39 @@ final class WearBridge {
         if (status("hypermodes", value == null ? "" : value)) lastHyperModesStatus = value;
     }
 
-    void onHyperModesBedtimeItem(Object item) throws Exception {
-        if (!sleepSyncOn()) return;
+    static String watchModeId(String path, String source, long issuedAt, long now) {
+        if (!"watch".equals(source) || !HyperModesSource.freshWatchCommand(issuedAt, now)) return null;
+        if (BEDTIME_STATE_PATH.equals(path)) return "bedtime";
+        if (THEATER_STATE_PATH.equals(path)) return "cinema";
+        return null;
+    }
+
+    void onHyperModesWatchItem(Object item) throws Exception {
         Uri uri = (Uri) Reflect.invoke(item, "getUri", NONE);
-        if (uri == null || !"wear".equals(uri.getScheme()) || uri.getHost() == null
-                || !BEDTIME_STATE_PATH.equals(uri.getPath())) return;
+        if (uri == null || !"wear".equals(uri.getScheme()) || uri.getHost() == null) return;
+        String path = uri.getPath();
+        boolean theater = THEATER_STATE_PATH.equals(path);
+        if (theater ? !on(Config.HYPERMODES_CINEMA) : !BEDTIME_STATE_PATH.equals(path) || !sleepSyncOn()) return;
         Object wrapped = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
         Object map = Reflect.get(wrapped, "b");
-        if (!"watch".equals(Reflect.invoke(map, "l", new Class<?>[]{String.class}, "from"))) return;
+        String source = (String) Reflect.invoke(map, "l", new Class<?>[]{String.class}, "from");
         long issuedAt = (Long) Reflect.invoke(map, "k", new Class<?>[]{String.class, long.class}, "time", 0L);
-        if (!HyperModesSource.freshWatchCommand(issuedAt, System.currentTimeMillis())) return;
+        String mode = watchModeId(path, source, issuedAt, System.currentTimeMillis());
+        if (mode == null) return;
         Class<?>[] booleanValue = {String.class, boolean.class};
         boolean active = (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", false);
         if (active != (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", true)) return;
         String node = uri.getHost();
-        hyperModesWorker.execute(() -> WatchModule.safely("receive watch bedtime", () -> {
-            if (!sleepSyncOn() || !nodes().equals(Set.of(node))) return;
-            if (active) ledger.edit().putString(HYPERMODES_BEDTIME_OWNER, node).apply();
-            else ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
+        hyperModesWorker.execute(() -> WatchModule.safely("receive watch mode", () -> {
+            if (!(theater ? on(Config.HYPERMODES_CINEMA) : sleepSyncOn()) || !nodes().equals(Set.of(node))) return;
+            if (!theater) {
+                if (active) ledger.edit().putString(HYPERMODES_BEDTIME_OWNER, node).apply();
+                else ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
+            }
             Bundle request = new Bundle();
             request.putLong("issued_at", issuedAt);
             request.putBoolean("active", active);
-            SyncProvider.call(context, "hypermodes_queue_bedtime", null, request);
+            SyncProvider.call(context, "hypermodes_queue_" + mode, null, request);
         }));
     }
 
@@ -791,6 +814,12 @@ final class WearBridge {
         Object task = Reflect.invoke(client, "j", new Class<?>[]{String.class, String.class, byte[].class},
             node, path, payload.getBytes(StandardCharsets.UTF_8));
         await(task);
+    }
+
+    void publishWeather(byte[] payload) throws Exception {
+        Object item = dataItem(WeatherBridge.DATA_PATH);
+        Reflect.invoke(Reflect.get(item, "b"), "r", new Class<?>[]{String.class, byte[].class}, "weather_dto", payload);
+        put(item);
     }
 
     void retireLegacyWeather() throws Exception {
