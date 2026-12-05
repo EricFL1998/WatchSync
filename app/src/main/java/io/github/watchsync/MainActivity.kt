@@ -1008,11 +1008,17 @@ class MainActivity : ComponentActivity() {
         val powerKeeper = remember(readSettings) { Config.info(this, PairingPolicy.POWERKEEPER) }
         val supported = Config.powerKeeperSupported(powerKeeper)
         val scoped = binding?.scope?.contains(PairingPolicy.POWERKEEPER) == true
+        val wearable = remember(readSettings) { Config.info(this, PairingPolicy.HOST) }
+        val wearableInstalled = wearable != null && Config.signed(wearable, Config.SAMSUNG_SIGNER)
+        val wearableScoped = binding?.scope?.contains(PairingPolicy.HOST) == true
         val options = remember(binding) {
             runCatching { binding?.service?.getRemotePreferences(PairingPolicy.SETTINGS) }.getOrNull()
         }
         val hookEnabled = remember(options, readSettings) {
             options?.getBoolean(PairingPolicy.NATIVE_POLICY, false) == true
+        }
+        val wearableSimPatchEnabled = remember(options, readSettings) {
+            options?.getBoolean(PairingPolicy.WEARABLE_SIM_PATCH, false) == true
         }
         val attempt = PairingSetup.attempt
         val report = attempt?.takeUnless { it.has("problem") } ?: PairingSetup.report
@@ -1032,6 +1038,10 @@ class MainActivity : ComponentActivity() {
                                 val change = options.edit().putStringSet(PairingPolicy.MANAGED, packages)
                                 if (supported && scoped && !options.contains(PairingPolicy.NATIVE_POLICY)) {
                                     change.putBoolean(PairingPolicy.NATIVE_POLICY, true)
+                                }
+                                if (PairingPolicy.shouldAutoEnableWearableSimPatch(
+                                        packages, options.contains(PairingPolicy.WEARABLE_SIM_PATCH))) {
+                                    change.putBoolean(PairingPolicy.WEARABLE_SIM_PATCH, true)
                                 }
                                 change.commit()
                             }
@@ -1073,6 +1083,22 @@ class MainActivity : ComponentActivity() {
                         val change = options?.edit()?.putBoolean(PairingPolicy.NATIVE_POLICY, value)
                         if (value) change?.putStringSet(PairingPolicy.MANAGED, managed)
                         change?.commit()
+                    }
+                    revision++
+                },
+            )
+            SwitchPreference(
+                title = getString(R.string.pairing_wearable_sim_patch),
+                summary = when {
+                    !wearableInstalled -> getString(R.string.pairing_wearable_missing)
+                    !wearableScoped -> getString(R.string.pairing_wearable_scope)
+                    else -> getString(R.string.pairing_wearable_sim_patch_summary)
+                },
+                checked = wearableSimPatchEnabled,
+                enabled = options != null && (wearableSimPatchEnabled || (wearableInstalled && wearableScoped)),
+                onCheckedChange = { value ->
+                    runCatching {
+                        options?.edit()?.putBoolean(PairingPolicy.WEARABLE_SIM_PATCH, value)?.commit()
                     }
                     revision++
                 },

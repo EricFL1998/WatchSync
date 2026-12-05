@@ -49,4 +49,20 @@ public class PairingPolicyTest {
         assertFalse(PairingPolicy.mayApplyNativePolicy(7, "restrictBg"));
         assertFalse(PairingPolicy.mayApplyNativePolicy(-1, null));
     }
+
+    @Test public void autoEnablesWearableSimPatchWhenHostPreparedAndUnconfigured() {
+        assertTrue(PairingPolicy.shouldAutoEnableWearableSimPatch(Set.of(PairingPolicy.HOST), false));
+        assertFalse(PairingPolicy.shouldAutoEnableWearableSimPatch(Set.of(PairingPolicy.HOST), true));
+        assertFalse(PairingPolicy.shouldAutoEnableWearableSimPatch(Set.of(Config.WATCH), false));
+        assertFalse(PairingPolicy.shouldAutoEnableWearableSimPatch(Set.of(), false));
+    }
+
+    @Test public void pairingRootHelperPreparesMainLooperOnlyWhenMissing() {
+        int[] calls = {0};
+        PairingRootMain.ensureMainLooper(() -> null, () -> calls[0]++);
+        assertEquals(1, calls[0]);
+
+        PairingRootMain.ensureMainLooper(Object::new, () -> calls[0]++);
+        assertEquals(1, calls[0]);
+    }
 }

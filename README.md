@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.26**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.27**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -130,6 +130,8 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 一键配置会处理附近设备等配对所需权限，并按已启用功能为兼容插件配置短信、日历、媒体、通知访问或勿扰访问。状态页显示自启动、后台 AppOps 和 Doze 的处理结果。手表连接状态还需要对端具备原生闹钟或计时器能力。
 
 **原生电量和性能策略** 适配小米电量和性能 **4.2.00（40200）**。在 LSPosed 选中 `com.miui.powerkeeper` 后重启。已准备且签名正确的应用，在没有既存电量设置时会使用「无限制」。可选的开机任务会恢复后台设置并重新绑定已授权的通知监听。支持的桥接授权也会在开机时刷新。划掉最近任务或重启后的实际保活仍受 HyperOS 和伴侣应用影响，需要真机回归。
+
+**修复 Galaxy Wearable 地区不匹配** 会在点击一键配置配对应用并识别到三星原厂签名的 `com.samsung.android.app.watchmanager` 时自动启用（也可在配对健康检查卡片中单独开关）。在 LSPosed 选中 `com.samsung.android.app.watchmanager` 后重新打开 Galaxy Wearable，下载或检查手表插件时会将中国 SIM 卡（`460`）改用全球 Stub 地区参数并锁定三星官方全球 `stub_url`，规避非三星手机上的「您的 SIM 卡国家/地区与您的三星账号国家/地区不匹配」弹窗。
 
 - [三星统一手表管理器](https://galaxystore.samsung.com/detail/com.samsung.wearable.watchuniteplugin)
 - [小米应用后台自启动说明](https://www.mi.com/uk/support/faq/details/KA-507608/)

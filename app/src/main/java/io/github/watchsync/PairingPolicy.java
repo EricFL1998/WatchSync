@@ -14,6 +14,7 @@ final class PairingPolicy {
     static final String SETTINGS = "pairing_setup";
     static final String MANAGED = "managed";
     static final String NATIVE_POLICY = "native_powerkeeper";
+    static final String WEARABLE_SIM_PATCH = "wearable_sim_patch";
 
     enum Role { WEAR_OS, WEARABLE, MANAGER, HEALTH, OTHER }
     enum Access { SMS, CALENDAR_READ, CALENDAR_WRITE, RECORDINGS, NOTIFICATION_LISTENER, DND }
@@ -63,5 +64,9 @@ final class PairingPolicy {
 
     static boolean mayApplyNativePolicy(long rowId, String mode) {
         return rowId < 0 && "miuiAuto".equals(mode);
+    }
+
+    static boolean shouldAutoEnableWearableSimPatch(Set<String> preparedPackages, boolean alreadyConfigured) {
+        return !alreadyConfigured && preparedPackages != null && preparedPackages.contains(HOST);
     }
 }

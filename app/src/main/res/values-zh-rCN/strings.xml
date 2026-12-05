@@ -288,7 +288,7 @@
     <string name="health_write_error">小米运动健康暂时无法写入这些记录。</string>
     <string name="pairing_setup">配对健康检查</string>
     <string name="pairing_prepare">一键配置配对应用</string>
-    <string name="pairing_prepare_summary">为已安装的配对应用配置附近设备权限、已启用同步所需的权限以及后台运行和启动设置。</string>
+    <string name="pairing_prepare_summary">为已安装的配对应用配置附近设备权限、已启用同步所需的权限、后台和启动设置，并自动启用 Galaxy Wearable 地区不匹配修复。</string>
     <string name="pairing_in_progress">正在配置配对应用…</string>
     <string name="pairing_problem">配置未完成</string>
     <string name="pairing_root_required">需要 Root 权限。请在 Root 管理器中授权后重试。</string>
@@ -307,6 +307,10 @@
     <string name="pairing_powerkeeper_version">适用于已验证的小米电量和性能 4.2.00。</string>
     <string name="pairing_powerkeeper_scope">请在 LSPosed 作用域中勾选电量和性能，然后重启。</string>
     <string name="pairing_powerkeeper_summary">为尚未保存小米电量策略的配对应用应用「无限制」策略。</string>
+    <string name="pairing_wearable_sim_patch">修复 Galaxy Wearable 地区不匹配</string>
+    <string name="pairing_wearable_missing">请安装三星原厂签名的 Galaxy Wearable。</string>
+    <string name="pairing_wearable_scope">请在 LSPosed 作用域中勾选 Galaxy Wearable，然后重新打开它。</string>
+    <string name="pairing_wearable_sim_patch_summary">下载或检查手表插件时改用全球 Stub 地区参数，规避中国 SIM 卡与三星账号地区不匹配提示。</string>
     <string name="pairing_galaxy_wearable">Galaxy Wearable</string>
     <string name="pairing_wear_cn">Wear OS 中国版</string>
     <string name="pairing_wear_global">Wear OS 国际版</string>

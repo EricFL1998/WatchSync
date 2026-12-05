@@ -47,13 +47,14 @@ public final class WatchModule extends XposedModule {
         boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(pkg);
         boolean samsungHealthRemote = samsungHealth && (pkg + ":remote").equals(processName);
         boolean xiaomiHealthDevice = Config.XIAOMI_HEALTH.equals(pkg) && (pkg + ":device").equals(processName);
+        boolean watchManager = PairingPolicy.HOST.equals(pkg);
         boolean main = pkg.equals(processName) && (Config.CLOCK.equals(pkg) || Config.WATCH.equals(pkg)
             || Config.NOTES_APP.equals(pkg) || Config.XIAOMI_HEALTH.equals(pkg)
             || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
             || samsungHealth || Config.HEALTH_SERVICE.equals(pkg) || Config.CAMERA.equals(pkg)
             || Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg) || PairingPolicy.POWERKEEPER.equals(pkg)
-            || HyperModesSource.PACKAGE.equals(pkg));
-        if (!main && !stockNotificationProcess && !samsungHealth && !xiaomiHealthDevice) return;
+            || HyperModesSource.PACKAGE.equals(pkg) || watchManager);
+        if (!main && !stockNotificationProcess && !samsungHealth && !xiaomiHealthDevice && !watchManager) return;
         if (samsungHealth) installSamsungHealthTweaksAtStartup(prefs);
         try {
             Method create = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
@@ -189,6 +190,11 @@ public final class WatchModule extends XposedModule {
                 CameraShutterBridge.install(this, loader, app, prefs);
                 cameraHooked = true;
             });
+            return;
+        }
+        if (PairingPolicy.HOST.equals(pkg) && Config.signed(info, Config.SAMSUNG_SIGNER)) {
+            installFeature("Galaxy Wearable plugin download compat", () ->
+                WatchManagerCompat.install(this, loader, getRemotePreferences(PairingPolicy.SETTINGS)));
             return;
         }
         if (PairingPolicy.POWERKEEPER.equals(pkg) && Config.powerKeeperSupported(info)) {

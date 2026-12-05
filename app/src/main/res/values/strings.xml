@@ -291,7 +291,7 @@
     <string name="health_write_error">Xiaomi Health could not write the records yet.</string>
     <string name="pairing_setup">Pairing health check</string>
     <string name="pairing_prepare">Prepare pairing apps</string>
-    <string name="pairing_prepare_summary">Set up nearby-device access, selected sync permissions, and background and startup settings for the installed companions.</string>
+    <string name="pairing_prepare_summary">Set up nearby-device access, selected sync permissions, background and startup settings, and the Galaxy Wearable region mismatch patch for installed companions.</string>
     <string name="pairing_in_progress">Applying pairing settings…</string>
     <string name="pairing_problem">Setup could not finish</string>
     <string name="pairing_root_required">Root access is required. Approve Watch Sync in your root manager and retry.</string>
@@ -310,6 +310,10 @@
     <string name="pairing_powerkeeper_version">Targets the signed Xiaomi Battery and Performance 4.2.00 build.</string>
     <string name="pairing_powerkeeper_scope">Enable Battery and Performance in the LSPosed scope, then reboot.</string>
     <string name="pairing_powerkeeper_summary">Use No restrictions for prepared apps without a saved Xiaomi battery policy.</string>
+    <string name="pairing_wearable_sim_patch">Fix Galaxy Wearable region mismatch</string>
+    <string name="pairing_wearable_missing">Install the original, Samsung-signed Galaxy Wearable app.</string>
+    <string name="pairing_wearable_scope">Enable Galaxy Wearable in the LSPosed scope, then reopen it.</string>
+    <string name="pairing_wearable_sim_patch_summary">Use global Stub region parameters when downloading or checking watch plugins to avoid the China SIM and Samsung account mismatch error.</string>
     <string name="pairing_galaxy_wearable">Galaxy Wearable</string>
     <string name="pairing_wear_cn">Wear OS China</string>
     <string name="pairing_wear_global">Wear OS Global</string>

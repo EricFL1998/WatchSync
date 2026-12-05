@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.26. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.27. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -154,6 +154,8 @@ The action grants nearby-device and other pairing essentials declared by support
 The connection badge checks that a reachable node also advertises the stock Watch Alarm or Timer capability. A reachable node without either capability shows **Watch sync unverified**. Rerunning preparation preserves the boot recovery setting you selected.
 
 For **Native PowerKeeper policy**, enable `com.miui.powerkeeper` (Battery and Performance) in the module scope, then reboot. The signed Xiaomi **4.2.00** build, version code **40200**, is supported. The hook applies No restrictions to prepared, signed packages that have no saved Xiaomi battery policy. The optional startup job reapplies Android background settings and rebinds already-authorized notification listeners. The status page shows the latest result by package. Bridge URI grants for supported integrations are refreshed independently on boot.
+
+**Fix Galaxy Wearable region mismatch** is automatically enabled when **Prepare pairing apps** prepares the original, Samsung-signed `com.samsung.android.app.watchmanager` (and can also be toggled in the Pairing health check card). Enable `com.samsung.android.app.watchmanager` in the LSPosed scope and reopen it; during watch plugin update/download requests on China SIMs (`460`), the hook supplies global Stub region parameters and Samsung's official global `stub_url` to avoid the "Your SIM card country/region doesn't match your Samsung account country/region" error.
 
 The app now covers the setup and policy changes that let services run after their Recents task is removed. HyperOS Launcher, device memory pressure and individual companion implementations also affect survival. The actual swipe-and-reboot behavior still needs a paired Xiaomi and Watch test.
 

@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.UserHandle;
@@ -24,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -33,7 +35,7 @@ public final class PairingRootMain {
     static final String MARKER = "WATCHSYNC_PAIRING_RESULT ";
     private static final String BIND_NOTIFICATIONS = "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE";
     private static final String POLICY_ACCESS = "android.permission.ACCESS_NOTIFICATION_POLICY";
-    private static final Uri POWER = Uri.parse("content://com.miui.powerkeeper.configure/userTable");
+    private static final String POWER_USER_TABLE = "content://0@com.miui.powerkeeper.configure/userTable";
 
     private final Context context;
     private final int user;
@@ -72,12 +74,20 @@ public final class PairingRootMain {
             JSONObject result = new PairingRootMain(userContext(user), user, boot, prior, access).run();
             System.out.println(MARKER + result);
         } catch (Throwable failure) {
+            failure.printStackTrace(System.err);
             System.out.println(MARKER + "{\"problem\":\"system_unavailable\"}");
         }
         System.exit(0);
     }
 
+    static void ensureMainLooper(Supplier<Object> currentLooper, Runnable prepareLooper) {
+        if (currentLooper.get() == null) {
+            prepareLooper.run();
+        }
+    }
+
     private static Context userContext(int user) throws Exception {
+        ensureMainLooper(Looper::getMainLooper, Looper::prepareMainLooper);
         Class<?> thread = Class.forName("android.app.ActivityThread");
         Object main = Reflect.method(thread, "systemMain").invoke(null);
         Context system = (Context) Reflect.method(thread, "getSystemContext").invoke(main);
@@ -188,7 +198,8 @@ public final class PairingRootMain {
                 }
             }
         }
-        boolean battery = context.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(pkg);
+        PowerManager power = context.getSystemService(PowerManager.class);
+        boolean battery = power != null && power.isIgnoringBatteryOptimizations(pkg);
         boolean nativeBattery = miui && hasNoRestrictions(pkg);
         boolean autostart = miui && !boot && requestAutostart(pkg);
         return new JSONObject().put("package", pkg).put("state", "prepared").put("granted", granted)
@@ -256,7 +267,7 @@ public final class PairingRootMain {
     private boolean hasNoRestrictions(String pkg) {
         if (!Config.powerKeeperSupported(Config.info(context, PairingPolicy.POWERKEEPER))) return false;
         try {
-            Uri uri = Uri.parse("content://0@" + POWER.getAuthority() + POWER.getPath());
+            Uri uri = Uri.parse(POWER_USER_TABLE);
             var resolver = context.getContentResolver();
             String selection = "userId = ? AND pkgName = ?";
             String[] args = {Integer.toString(user), pkg};
