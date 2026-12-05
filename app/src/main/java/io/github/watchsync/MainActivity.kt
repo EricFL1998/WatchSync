@@ -1158,6 +1158,10 @@ class MainActivity : ComponentActivity() {
             if (!bootRun) add(getString(R.string.pairing_permissions_result, row.optInt("granted"), denied))
             add(getString(if (row.optBoolean("background")) R.string.pairing_background_allowed
                 else R.string.pairing_background_partial))
+            if (row.has("backgroundLaunch")) {
+                add(getString(if (row.optBoolean("backgroundLaunch")) R.string.pairing_background_launch_allowed
+                    else R.string.pairing_background_launch_unavailable))
+            }
             add(getString(if (row.optBoolean("battery")) R.string.pairing_battery_exempt
                 else R.string.pairing_battery_not_exempt))
             if (report?.optBoolean("miui") == true) {
@@ -1351,7 +1355,8 @@ class MainActivity : ComponentActivity() {
         if (key == Config.DND || key == Config.SyncCategory.MODES.key) {
             updateWatchDndPermission(preferences)
         }
-        if (key == Config.HYPERMODES_MODES || key == Config.HYPERMODES_AUTOMATIONS || key == Config.SyncCategory.MODES.key) {
+        if (key == Config.HYPERMODES_SLEEP || key == Config.HYPERMODES_MODES
+            || key == Config.HYPERMODES_AUTOMATIONS || key == Config.SyncCategory.MODES.key) {
             updateRoutinesTransportPermissions(preferences, force = value)
         }
         if (key == Config.WEATHER || key == Config.SyncCategory.SYSTEM_APPS.key) {
@@ -1379,12 +1384,15 @@ class MainActivity : ComponentActivity() {
 
     private fun updateRoutinesTransportPermissions(preferences: SharedPreferences, force: Boolean) {
         val allowModes = Config.enabled(preferences, Config.HYPERMODES_MODES, false)
+        val allowSleep = Config.sleepSyncEnabled(preferences)
         val allowAutomations = Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false)
         val changed = local.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false) != allowModes
+            || local.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false) != allowSleep
             || local.getBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, false) != allowAutomations
         if (changed) {
             local.edit()
                 .putBoolean(RoutinesTransportBridge.ALLOW_MODES, allowModes)
+                .putBoolean(RoutinesTransportBridge.ALLOW_SLEEP, allowSleep)
                 .putBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, allowAutomations)
                 .apply()
         }

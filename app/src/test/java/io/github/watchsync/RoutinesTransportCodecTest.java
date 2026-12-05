@@ -93,4 +93,22 @@ public class RoutinesTransportCodecTest {
         assertEquals(uuid, status.getLong("uuid"));
         assertEquals(1, status.getInt("execution_status"));
     }
+
+    @Test public void prefersNewerToggleTimeAndAllowsSleepModeWhenOnlySleepSyncIsEnabled() throws Exception {
+        byte[] watchSleepOn = RoutinesTransportCodec.gzip(new JSONObject()
+            .put("id", "100")
+            .put("is_running", true)
+            .put("timestamp", 150_000L)
+            .put("toggle_time", 205_000L));
+        var cmd = RoutinesTransportCodec.decodeWatchModeState(watchSleepOn, MODES, 206_000L);
+        assertNotNull(cmd);
+        assertEquals("bedtime", cmd.modeId());
+        assertTrue(cmd.active());
+        assertEquals(205_000L, cmd.issuedAt());
+
+        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("bedtime", false, true));
+        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("work", false, true));
+        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("work", true, false));
+        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("bedtime", false, false));
+    }
 }

@@ -58,8 +58,11 @@ final class HyperModesHook {
                     if (command == null || !command.containsKey("action")) break;
                     String action = command.getString("action", "");
                     if ("mode".equals(action)) {
-                        if (!Config.enabled(preferences, Config.HYPERMODES_MODES, false)) continue;
-                        applyModeCommand(context, loader, command.getString("mode_id"), command.getBoolean("active"));
+                        String modeId = command.getString("mode_id");
+                        if (!RoutinesTransportCodec.allowsWatchModeCommand(modeId,
+                                Config.enabled(preferences, Config.HYPERMODES_MODES, false),
+                                Config.sleepSyncEnabled(preferences))) continue;
+                        applyModeCommand(context, loader, modeId, command.getBoolean("active"));
                     } else if ("automation".equals(action)) {
                         if (!Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false)) continue;
                         String automationId = command.getString("automation_id");

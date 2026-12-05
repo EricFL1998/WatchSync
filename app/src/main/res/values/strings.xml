@@ -292,7 +292,7 @@
     <string name="health_write_error">Xiaomi Health could not write the records yet.</string>
     <string name="pairing_setup">Pairing health check</string>
     <string name="pairing_prepare">Prepare pairing apps</string>
-    <string name="pairing_prepare_summary">Set up nearby-device access, selected sync permissions, background and startup settings, and the Galaxy Wearable region mismatch patch for installed companions.</string>
+    <string name="pairing_prepare_summary">Set up nearby-device access, selected sync permissions, background keepalive and watch-to-phone jump permissions (overlay, background pop-ups, lock-screen display, and health deep links), and the Galaxy Wearable region mismatch patch for installed companions.</string>
     <string name="pairing_in_progress">Applying pairing settings…</string>
     <string name="pairing_problem">Setup could not finish</string>
     <string name="pairing_root_required">Root access is required. Approve Watch Sync in your root manager and retry.</string>
@@ -324,6 +324,8 @@
     <string name="pairing_permissions_result">%1$d permissions granted · %2$d unavailable</string>
     <string name="pairing_background_allowed">Background allowed</string>
     <string name="pairing_background_partial">Background partially applied</string>
+    <string name="pairing_background_launch_allowed">Background launch allowed</string>
+    <string name="pairing_background_launch_unavailable">Background launch not confirmed</string>
     <string name="pairing_battery_exempt">Exempt from battery optimization</string>
     <string name="pairing_battery_not_exempt">Battery optimization exemption not confirmed</string>
     <string name="pairing_no_restrictions">Xiaomi battery: No restrictions</string>

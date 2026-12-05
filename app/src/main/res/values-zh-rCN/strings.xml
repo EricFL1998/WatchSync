@@ -289,7 +289,7 @@
     <string name="health_write_error">小米运动健康暂时无法写入这些记录。</string>
     <string name="pairing_setup">配对健康检查</string>
     <string name="pairing_prepare">一键配置配对应用</string>
-    <string name="pairing_prepare_summary">为已安装的配对应用配置附近设备权限、已启用同步所需的权限、后台和启动设置，并自动启用 Galaxy Wearable 地区不匹配修复。</string>
+    <string name="pairing_prepare_summary">为已安装的配对应用配置附近设备权限、已启用同步所需的权限、后台运行与跳转权限（后台弹出界面、悬浮窗、锁屏显示与健康跳转链接），并自动启用 Galaxy Wearable 地区不匹配修复。</string>
     <string name="pairing_in_progress">正在配置配对应用…</string>
     <string name="pairing_problem">配置未完成</string>
     <string name="pairing_root_required">需要 Root 权限。请在 Root 管理器中授权后重试。</string>
@@ -321,6 +321,8 @@
     <string name="pairing_permissions_result">已授予 %1$d 项权限 · %2$d 项不可用</string>
     <string name="pairing_background_allowed">已允许后台运行</string>
     <string name="pairing_background_partial">后台设置仅部分生效</string>
+    <string name="pairing_background_launch_allowed">已允许后台跳转</string>
+    <string name="pairing_background_launch_unavailable">未确认后台跳转权限</string>
     <string name="pairing_battery_exempt">已豁免电池优化</string>
     <string name="pairing_battery_not_exempt">未确认电池优化豁免</string>
     <string name="pairing_no_restrictions">小米电量策略：无限制</string>

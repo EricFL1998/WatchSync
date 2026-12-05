@@ -73,5 +73,22 @@ public class PairingPolicyTest {
         assertFalse(PairingPolicy.signerAllowed(Config.SHM, Config.CLOCK_SIGNER));
         assertTrue(PairingRootMain.miuiBackgroundPermissionFields().contains("PERM_ID_AUTOSTART"));
         assertTrue(PairingRootMain.miuiBackgroundPermissionFields().contains("PERM_ID_BACKGROUND_START_ACTIVITY"));
+        assertTrue(PairingRootMain.miuiBackgroundPermissionFields().contains("PERM_ID_SHOW_WHEN_LOCKED"));
+        assertTrue(PairingRootMain.miuiBackgroundPermissionFields().contains("PERM_ID_SYSTEMALERT"));
+        assertTrue(PairingRootMain.miuiBackgroundLaunchAppOps().contains("10021"));
+        assertTrue(PairingRootMain.miuiBackgroundLaunchAppOps().contains("10020"));
+    }
+
+    @Test public void exposesWatchToPhoneJumpDomainsAndBackgroundLaunchRoles() {
+        assertEquals(java.util.List.of("shealth.samsung.com"), PairingPolicy.appLinkDomains(Config.SAMSUNG_HEALTH));
+        assertEquals(java.util.List.of("shealthmonitor.samsung.com"), PairingPolicy.appLinkDomains(Config.SHM));
+        assertTrue(PairingPolicy.appLinkDomains(Config.WATCH).isEmpty());
+        assertTrue(PairingPolicy.appLinkDomains(null).isEmpty());
+
+        assertTrue(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.MANAGER));
+        assertTrue(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.WEAR_OS));
+        assertTrue(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.WEARABLE));
+        assertTrue(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.HEALTH));
+        assertFalse(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.OTHER));
     }
 }

@@ -148,12 +148,18 @@ final class RoutinesTransportCodec {
             if (watchId.isEmpty() || !json.has("is_running")) return null;
             String sourceId = resolveModeId(rawModes, watchId);
             if (sourceId == null) return null;
-            long ts = json.optLong("timestamp", 0L);
+            long ts = Math.max(json.optLong("timestamp", 0L), json.optLong("toggle_time", 0L));
             if (ts <= 0L) ts = fallbackNow;
             return new WatchModeCommand(sourceId, json.getBoolean("is_running"), ts);
         } catch (Exception invalid) {
             return null;
         }
+    }
+
+    static boolean allowsWatchModeCommand(String modeId, boolean allowModes, boolean allowSleep) {
+        if (modeId == null || modeId.isBlank()) return false;
+        if (allowModes) return true;
+        return allowSleep && "bedtime".equals(modeId);
     }
 
     static WatchModeCommand decodeWatchModeRequest(byte[] gzipped, String rawModes, long fallbackNow) {

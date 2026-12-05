@@ -69,4 +69,14 @@ final class PairingPolicy {
     static boolean shouldAutoEnableWearableSimPatch(Set<String> preparedPackages, boolean alreadyConfigured) {
         return !alreadyConfigured && preparedPackages != null && preparedPackages.contains(HOST);
     }
+
+    static List<String> appLinkDomains(String pkg) {
+        if (SAMSUNG_HEALTH.equals(pkg)) return List.of("shealth.samsung.com");
+        if (Config.SHM.equals(pkg)) return List.of("shealthmonitor.samsung.com");
+        return List.of();
+    }
+
+    static boolean needsBackgroundLaunchAccess(Role role) {
+        return role != null && role != Role.OTHER;
+    }
 }

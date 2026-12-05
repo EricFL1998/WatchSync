@@ -19,12 +19,14 @@ public class HyperModesSnapshotTest {
         var enabled = HyperModesSource.bedtimeUpdate(MODES, true, 101_000, 101_000);
         assertEquals("bedtime", enabled.getString("activeModeId"));
         assertEquals("bedtime", enabled.getString("lastModeId"));
+        assertEquals(101_000L, enabled.getLong("activeModeChangedAt"));
         assertEquals(8, enabled.getLong("revision"));
         assertEquals(80_000, enabled.getJSONObject("dismissedModes").getLong("work"));
 
         var disabled = HyperModesSource.bedtimeUpdate(enabled.toString(), false, 102_000, 102_000);
         assertTrue(disabled.isNull("activeModeId"));
         assertEquals("bedtime", disabled.getString("lastModeId"));
+        assertEquals(102_000L, disabled.getLong("activeModeChangedAt"));
     }
 
     @Test public void ignoresOldCommandsAndDoesNotDeactivateAnotherMode() throws Exception {

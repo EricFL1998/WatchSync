@@ -40,11 +40,18 @@ public final class PairingRootMain {
     private static final String POWER_USER_TABLE = "content://0@com.miui.powerkeeper.configure/userTable";
     private static final List<String> MIUI_BG_PERMISSIONS = List.of(
         "PERM_ID_AUTOSTART",
-        "PERM_ID_BACKGROUND_START_ACTIVITY"
+        "PERM_ID_BACKGROUND_START_ACTIVITY",
+        "PERM_ID_SHOW_WHEN_LOCKED",
+        "PERM_ID_SYSTEMALERT"
     );
+    private static final List<String> MIUI_BG_LAUNCH_APPOPS = List.of("10021", "10020");
 
     static List<String> miuiBackgroundPermissionFields() {
         return MIUI_BG_PERMISSIONS;
+    }
+
+    static List<String> miuiBackgroundLaunchAppOps() {
+        return MIUI_BG_LAUNCH_APPOPS;
     }
 
     private final Context context;
@@ -197,6 +204,9 @@ public final class PairingRootMain {
             prepareSpecialAccess(pkg, declared, selected, denied);
         }
         boolean locked = applyBackgroundKeepalive(pkg);
+        if (PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.role(pkg))) {
+            applyBackgroundLaunchAccess(pkg);
+        }
         if (boot) {
             for (ComponentName listener : notificationServices(pkg)) {
                 if (!listenerApproved(listener)) continue;
@@ -213,7 +223,8 @@ public final class PairingRootMain {
         boolean nativeBattery = miui && hasNoRestrictions(pkg);
         boolean autostart = miui && !boot && requestMiuiPermissions(pkg);
         return new JSONObject().put("package", pkg).put("state", "prepared").put("granted", granted)
-            .put("denied", denied).put("background", backgroundAllowed(info)).put("battery", battery)
+            .put("denied", denied).put("background", backgroundAllowed(info))
+            .put("backgroundLaunch", backgroundLaunchAllowed(info)).put("battery", battery)
             .put("nativeBattery", nativeBattery).put("locked", locked).put("autostart", autostart)
             .put("listenersRequested", listenersRequested).put("listenersFailed", listenersFailed).put("stopped", stopped);
     }
@@ -231,6 +242,62 @@ public final class PairingRootMain {
         if (!miui) return false;
         ensureNoRestrictions(pkg);
         return lockInMemory(pkg);
+    }
+
+    private void applyBackgroundLaunchAccess(String pkg) {
+        String id = Integer.toString(user);
+        command("/system/bin/cmd", "appops", "set", "--user", id, pkg, "SYSTEM_ALERT_WINDOW", "allow");
+        if (miui) {
+            for (String op : MIUI_BG_LAUNCH_APPOPS) {
+                command("/system/bin/cmd", "appops", "set", "--user", id, pkg, op, "allow");
+            }
+        }
+        List<String> domains = PairingPolicy.appLinkDomains(pkg);
+        if (!domains.isEmpty()) {
+            command("/system/bin/pm", "set-app-links-allowed", "--user", id, "--package", pkg, "true");
+            var approve = new ArrayList<String>();
+            approve.add("/system/bin/pm");
+            approve.add("set-app-links");
+            approve.add("--package");
+            approve.add(pkg);
+            approve.add("1");
+            approve.addAll(domains);
+            command(approve.toArray(new String[0]));
+            var select = new ArrayList<String>();
+            select.add("/system/bin/pm");
+            select.add("set-app-links-user-selection");
+            select.add("--user");
+            select.add(id);
+            select.add("--package");
+            select.add(pkg);
+            select.add("true");
+            select.addAll(domains);
+            command(select.toArray(new String[0]));
+        }
+    }
+
+    private boolean backgroundLaunchAllowed(PackageInfo info) {
+        try {
+            AppOpsManager ops = context.getSystemService(AppOpsManager.class);
+            if (ops == null || ops.unsafeCheckOpNoThrow("android:system_alert_window", info.applicationInfo.uid,
+                    info.packageName) != AppOpsManager.MODE_ALLOWED) {
+                return false;
+            }
+            if (miui) {
+                try {
+                    var checkOp = AppOpsManager.class.getMethod("checkOpNoThrow", int.class, int.class, String.class);
+                    for (String op : MIUI_BG_LAUNCH_APPOPS) {
+                        Object mode = checkOp.invoke(ops, Integer.parseInt(op), info.applicationInfo.uid, info.packageName);
+                        if (!(mode instanceof Integer) || (Integer) mode != AppOpsManager.MODE_ALLOWED) {
+                            return false;
+                        }
+                    }
+                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private boolean backgroundAllowed(PackageInfo info) {

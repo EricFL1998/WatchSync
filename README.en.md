@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.28. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.29. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -149,7 +149,7 @@ The adaptations use [SHealth Tweak 2.0.0](https://github.com/alt-0191/shealth-tw
 
 On **Status**, tap **Prepare pairing apps** and approve Watch Sync in your root manager. The helper discovers installed Wear OS China or Global, Galaxy Wearable, Samsung's model-specific or unified Watch Manager, Samsung Health, and Samsung Health Monitor. It checks the APK signatures before granting any permission. When several managers are installed, it selects the uniquely running manager. Open the paired device in Galaxy Wearable if the selection is ambiguous, then run the check again. Galaxy Wearable's pairing flow installs the manager for the device. The preparation feature supports more manager packages than the synchronization adapters.
 
-The action grants nearby-device and other pairing essentials declared by supported apps. On the compatible sync plugin, it selects additional SMS, calendar, media, notification listener and DND access based on enabled features. Existing grants are preserved. On Xiaomi devices, preparation directly writes PowerKeeper `noRestrict`, locks prepared apps (and Watch Sync itself) in memory, requests autostart and background activity start, sets the active standby bucket, and reports the results alongside background AppOps and Doze status.
+The action grants nearby-device and other pairing essentials declared by supported apps. On the compatible sync plugin, it selects additional SMS, calendar, media, notification listener and DND access based on enabled features. Existing grants are preserved. On Xiaomi devices, preparation directly writes PowerKeeper `noRestrict`, locks prepared apps (and Watch Sync itself) in memory, requests autostart, background activity start, lock-screen display, and overlay (`SYSTEM_ALERT_WINDOW`) permissions, approves Samsung Health / SHM App Links for watch-to-phone jumps, sets the active standby bucket, and reports the results alongside background launch, background AppOps, and Doze status.
 
 The connection badge checks that a reachable node also advertises the stock Watch Alarm or Timer capability. A reachable node without either capability shows **Watch sync unverified**. Rerunning preparation preserves the boot recovery setting you selected.
 

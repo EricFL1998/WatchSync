@@ -359,6 +359,18 @@ public final class WatchModule extends XposedModule {
                     return result;
                 });
         });
+        safely("keep watch bedtime sync enabled", () -> {
+            Class<?> companion = Reflect.type(loader,
+                "com.samsung.android.companionservice.service.SettingsCompanion");
+            hook(Reflect.method(companion, "putSyncBedtimeMode", String.class, boolean.class))
+                .intercept(chain -> {
+                    boolean requested = Boolean.TRUE.equals(chain.getArg(1));
+                    if (WearBridge.shouldBlockBedtimeSyncDisable(wear.sleepSyncOn(), requested)) {
+                        return null;
+                    }
+                    return chain.proceed();
+                });
+        });
         safely("alarm availability record", () -> {
             Class<?> info = Reflect.type(loader, "com.samsung.android.companionapps.alarm.model.ClockPackageInfo");
             hook(Reflect.method(info, "createDataItem")).intercept(chain -> {

@@ -73,6 +73,7 @@ final class HyperModesSource {
             var mode = modes.getJSONObject(i);
             if (!BEDTIME_ID.equals(mode.getString("id")) || !"BEDTIME".equals(mode.optString("type"))) continue;
             config.put("activeModeId", enabled ? BEDTIME_ID : JSONObject.NULL);
+            config.put("activeModeChangedAt", issuedAt);
             if (enabled) config.put("lastModeId", BEDTIME_ID);
             return config;
         }
