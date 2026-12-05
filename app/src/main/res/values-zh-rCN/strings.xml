@@ -169,6 +169,9 @@
     <string name="xiaomi_weather_build">请安装小米原厂签名的天气应用。</string>
     <string name="xiaomi_weather_scope">请通过 Galaxy Wearable 配对，并在 LSPosed 中启用支持的 Galaxy Watch 插件。</string>
     <string name="weather_waiting_bridge">等待手机天气桥接启动</string>
+    <string name="xiaomi_weather_source_scope">在 LSPosed 为 Watch Sync 勾选「小米天气」，然后重启小米天气。</string>
+    <string name="weather_waiting_source">等待小米天气取数钩子启动</string>
+    <string name="weather_read_error">小米天气缓存读取失败</string>
     <string name="weather_waiting_forecast">等待小米天气的完整预报</string>
     <string name="weather_queued">预报已加入手表同步队列</string>
     <string name="weather_waiting_watch">等待连接一块 Galaxy Watch</string>

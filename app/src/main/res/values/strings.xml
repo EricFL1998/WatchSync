@@ -171,6 +171,9 @@
     <string name="xiaomi_weather_build">Install the original, Xiaomi-signed Weather app.</string>
     <string name="xiaomi_weather_scope">Pair with Galaxy Wearable and enable the supported Galaxy Watch plugin in LSPosed.</string>
     <string name="weather_waiting_bridge">Waiting for the phone weather bridge</string>
+    <string name="xiaomi_weather_source_scope">Add Xiaomi Weather to the Watch Sync scope in LSPosed, then restart Xiaomi Weather.</string>
+    <string name="weather_waiting_source">Waiting for the Xiaomi Weather hook</string>
+    <string name="weather_read_error">Unable to read the Xiaomi Weather cache</string>
     <string name="weather_waiting_forecast">Waiting for complete Xiaomi forecasts</string>
     <string name="weather_queued">Forecast queued for the watch</string>
     <string name="weather_waiting_watch">Waiting for a single Galaxy Watch connection</string>

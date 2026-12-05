@@ -43,6 +43,10 @@ public final class WatchModule extends XposedModule {
             Log.w(TAG, "LSPosed preferences unavailable", e);
             return;
         }
+        if (Config.WEATHER_APP.equals(pkg)) {
+            installFeature("Xiaomi Weather snapshot", () -> XiaomiWeather.install(this, loader, prefs));
+            return;
+        }
         boolean stockNotificationProcess = Config.WATCH.equals(pkg) && (Config.WATCH + ":persistent").equals(processName);
         boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(pkg);
         boolean samsungHealthRemote = samsungHealth && (pkg + ":remote").equals(processName);

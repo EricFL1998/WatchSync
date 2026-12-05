@@ -617,17 +617,8 @@ public final class SyncProvider extends ContentProvider {
             require(Config.trustedForSync(Config.info(context, caller), Config.WATCH));
             if (!state.getBoolean(WeatherBridge.ALLOW_SYNC, false)
                     || !Config.trustedForSync(Config.info(context, Config.WEATHER_APP), Config.WEATHER_APP)) return Bundle.EMPTY;
-            try {
-                var snapshot = XiaomiWeather.read(context);
-                if (snapshot == null || !state.getBoolean(WeatherBridge.ALLOW_SYNC, false)) return Bundle.EMPTY;
-                var result = new Bundle();
-                result.putByteArray("weather_dto", snapshot.data());
-                result.putString("fingerprint", snapshot.fingerprint());
-                result.putBoolean("current_location", snapshot.hasCurrentLocation());
-                return result;
-            } catch (java.io.IOException | RuntimeException unavailable) {
-                return Bundle.EMPTY;
-            }
+            Bundle snapshot = XiaomiWeather.request(context);
+            return state.getBoolean(WeatherBridge.ALLOW_SYNC, false) ? snapshot : Bundle.EMPTY;
         } finally {
             Binder.restoreCallingIdentity(identity);
         }

@@ -132,7 +132,10 @@ final class WeatherBridge {
         String fingerprint = forecast == null ? null : forecast.getString("fingerprint");
         if (data == null || data.length == 0 || data.length > WeatherPayload.MAX_DATA_BYTES || fingerprint == null
                 || (current && !forecast.getBoolean("current_location"))) {
-            transport.status("weather", "waiting_forecast");
+            String source = forecast == null ? null : forecast.getString(XiaomiWeather.SOURCE_STATUS);
+            String status = XiaomiWeather.WAITING_SOURCE.equals(source) || XiaomiWeather.READ_ERROR.equals(source)
+                ? source : "waiting_forecast";
+            transport.status("weather", status);
             return false;
         }
         if (!enabled() || hasSamsungWeather()) return false;

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.30. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.19.31. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -64,7 +64,7 @@ The updated HyperModes schema records a version, a revision, and the last active
 
 Sync modes and Sync automations appear under Modes and require a working native Samsung sync connection.
 
-Enable **Sync → Xiaomi system apps → Sync Xiaomi Weather · Beta** to send the current location, saved cities, and forecasts to Samsung Weather on your watch. This setting defaults to off after upgrading. Samsung Weather can replace cities saved only on the watch, so manage cities in Xiaomi Weather while sync is enabled. Turning sync off restores standalone weather when the same watch reconnects. Previously replaced cities are not restored automatically.
+Add **Xiaomi Weather** and the **Galaxy Watch plugin** to the Watch Sync scope in LSPosed and restart both apps. Enable **Sync → Xiaomi system apps → Sync Xiaomi Weather · Beta** to read the current location, saved cities, and forecasts in the Xiaomi Weather process and send them to Samsung Weather on your watch. This setting defaults to off after upgrading. Samsung Weather can replace cities saved only on the watch, so manage cities in Xiaomi Weather while sync is enabled. Turning sync off restores standalone weather when the same watch reconnects. Previously replaced cities are not restored automatically.
 
 ### Calendar shifts and recording imports
 

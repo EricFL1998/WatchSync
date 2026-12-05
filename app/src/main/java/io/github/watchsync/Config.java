@@ -201,6 +201,7 @@ final class Config {
             return SAMSUNG_HEALTH_SIGNER.equals(signer) || SAMSUNG_SIGNER.equals(signer);
         }
         String expectedSigner = switch (expectedPackage) {
+            case BuildConfig.APPLICATION_ID -> "b84531f8dc2246335329e64946d7ce996201fc02bce482b4ef3c32f0951d4b1c";
             case CLOCK, CAMERA, NOTES_APP, RECORDER_APP, XIAOMI_HEALTH -> CLOCK_SIGNER;
             case CALENDAR_APP, WEATHER_APP -> XIAOMI_APPS_SIGNER;
             case WATCH -> SAMSUNG_SIGNER;

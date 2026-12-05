@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.30**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.31**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -61,7 +61,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 在 LSPosed 选择小米录音机及 Galaxy Watch 插件，开启 **同步 → 小米系统应用 → 导入手表录音**，打开一次录音机，并在手表使用三星原生传输。模块会验证内容，再单向、去重地添加至小米录音机。无法访问时，三星原有传输仍可使用。等待导入的元数据七天后过期，校验过但没有可播放音频的项目会移出队列。重启后的访问仍待配对验证。
 
-在「同步 → 小米系统应用」开启「同步小米天气 · 测试版」，可将小米天气的定位城市、收藏城市、实时天气、逐小时和逐日预报发送到手表原生三星天气。升级后此项默认关闭。开启后请在小米天气中管理城市，表端单独收藏的城市可能被三星天气替换。关闭后模块会在原手表连接时恢复独立天气，旧的表端收藏不会自动恢复。
+在 LSPosed 为 Watch Sync 勾选「小米天气」和 Galaxy Watch 插件，然后重启这两个应用。在「同步 → 小米系统应用」开启「同步小米天气 · 测试版」后，模块从小米天气进程读取定位城市、收藏城市、实时天气、逐小时和逐日预报，并发送到手表原生三星天气。升级后此项默认关闭。开启后请在小米天气中管理城市，表端单独收藏的城市可能被三星天气替换。关闭后模块会在原手表连接时恢复独立天气，旧的表端收藏不会自动恢复。
 
 ### 小米笔记待办
 

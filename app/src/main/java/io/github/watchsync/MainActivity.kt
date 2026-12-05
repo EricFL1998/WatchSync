@@ -631,16 +631,20 @@ class MainActivity : ComponentActivity() {
                         ExpandableGroup(R.string.system_apps, getString(R.string.system_apps_summary), expanded, ::toggleCategory,
                             Config.SyncCategory.SYSTEM_APPS, preferences) {
                             val weatherSupported = Config.trustedForSync(xiaomiWeather, Config.WEATHER_APP)
+                            val weatherScoped = binding?.scope?.contains(Config.WEATHER_APP) == true
                             val weatherEnabled = preferences?.let { Config.enabled(it, Config.WEATHER, false) } == true
                             Feature(preferences, Config.WEATHER, getString(R.string.xiaomi_weather),
                                 getString(when {
                                     !weatherSupported -> R.string.xiaomi_weather_build
                                     !supported || !watchScoped -> R.string.xiaomi_weather_scope
+                                    !weatherScoped -> R.string.xiaomi_weather_source_scope
                                     else -> R.string.xiaomi_weather_summary
                                 }),
-                                available = weatherSupported && supported && watchScoped)
+                                available = weatherSupported && weatherScoped && supported && watchScoped)
                             if (weatherEnabled || runtime.weather == "weather_restore_pending") {
                                 BasicComponent(title = getString(when (runtime.weather) {
+                                    XiaomiWeather.WAITING_SOURCE -> R.string.weather_waiting_source
+                                    XiaomiWeather.READ_ERROR -> R.string.weather_read_error
                                     "waiting_forecast" -> R.string.weather_waiting_forecast
                                     "weather_queued" -> R.string.weather_queued
                                     "weather_waiting_watch" -> R.string.weather_waiting_watch

@@ -48,6 +48,14 @@ public class SyncAppTrustTest {
         assertFalse(Config.trustedForSync(app, "com.banana.hypermodes", release));
     }
 
+    @Test public void weatherCacheBridgeAcceptsOnlyThePublishedWatchSyncIdentity() {
+        String app = "io.github.ericfl1998.watchsync";
+        String release = "b84531f8dc2246335329e64946d7ce996201fc02bce482b4ef3c32f0951d4b1c";
+        assertTrue(Config.trustedForSync(app, app, release));
+        assertFalse(Config.trustedForSync(app, app, Config.SAMSUNG_SIGNER));
+        assertFalse(Config.trustedForSync(app, Config.WATCH, release));
+    }
+
     @Test public void acceptsSamsungSignedHealthMonitorAndRejectsResignedBuilds() {
         assertTrue(Config.trustedForSync(Config.SHM, Config.SHM, Config.SAMSUNG_HEALTH_SIGNER));
         assertTrue(Config.trustedForSync(Config.SHM, Config.SHM, Config.SAMSUNG_SIGNER));
