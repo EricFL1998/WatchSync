@@ -703,12 +703,14 @@ class MainActivity : ComponentActivity() {
                                 summary = samsungHealth?.versionName ?: getString(R.string.package_missing),
                                 onClick = { openApp(Config.SAMSUNG_HEALTH) },
                             )
+                            val shmSupported = Config.trustedForSync(health, Config.SHM)
                             Feature(preferences, Config.HEALTH, getString(R.string.shm),
                                 when {
                                     health == null -> getString(R.string.shm_setup)
-                                    !Config.signed(health, Config.SAMSUNG_SIGNER) -> getString(R.string.shm_build)
+                                    !shmSupported -> getString(R.string.shm_build)
+                                    !hasHealthScope -> getString(R.string.shm_scope)
                                     else -> getString(R.string.shm_summary)
-                                }, available = Config.signed(health, Config.SAMSUNG_SIGNER) && hasHealthScope)
+                                }, available = shmSupported && hasHealthScope)
                             val shealthReady = samsungHealthDataSupported && samsungHealthScoped
                             val shealthUnavailableSummary = when {
                                 samsungHealth == null -> getString(R.string.package_missing)
@@ -1138,6 +1140,7 @@ class MainActivity : ComponentActivity() {
         PairingPolicy.WEAR_CN -> getString(R.string.pairing_wear_cn)
         PairingPolicy.WEAR_GLOBAL -> getString(R.string.pairing_wear_global)
         PairingPolicy.SAMSUNG_HEALTH -> getString(R.string.samsung_health_app)
+        Config.SHM -> getString(R.string.pairing_shm)
         else -> pkg
     }
 
@@ -1160,6 +1163,10 @@ class MainActivity : ComponentActivity() {
             if (report?.optBoolean("miui") == true) {
                 add(getString(if (row.optBoolean("nativeBattery")) R.string.pairing_no_restrictions
                     else R.string.pairing_no_restrictions_unavailable))
+                if (row.has("locked")) {
+                    add(getString(if (row.optBoolean("locked")) R.string.pairing_memory_locked
+                        else R.string.pairing_memory_lock_unavailable))
+                }
                 if (!bootRun) add(getString(if (row.optBoolean("autostart")) R.string.pairing_autostart_requested
                     else R.string.pairing_autostart_unavailable))
             }

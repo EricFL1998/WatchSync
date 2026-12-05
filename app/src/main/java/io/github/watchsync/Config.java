@@ -196,6 +196,9 @@ final class Config {
 
     static boolean trustedForSync(String expectedPackage, String actualPackage, String signer) {
         if (expectedPackage == null || !expectedPackage.equals(actualPackage)) return false;
+        if (SHM.equals(expectedPackage)) {
+            return SAMSUNG_HEALTH_SIGNER.equals(signer) || SAMSUNG_SIGNER.equals(signer);
+        }
         String expectedSigner = switch (expectedPackage) {
             case CLOCK, CAMERA, NOTES_APP, RECORDER_APP, XIAOMI_HEALTH -> CLOCK_SIGNER;
             case CALENDAR_APP, WEATHER_APP -> XIAOMI_APPS_SIGNER;

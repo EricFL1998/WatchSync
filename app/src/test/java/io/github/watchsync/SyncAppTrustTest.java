@@ -47,4 +47,12 @@ public class SyncAppTrustTest {
         assertFalse(Config.trustedForSync(app, app, Config.SAMSUNG_SIGNER));
         assertFalse(Config.trustedForSync(app, "com.banana.hypermodes", release));
     }
+
+    @Test public void acceptsSamsungSignedHealthMonitorAndRejectsResignedBuilds() {
+        assertTrue(Config.trustedForSync(Config.SHM, Config.SHM, Config.SAMSUNG_HEALTH_SIGNER));
+        assertTrue(Config.trustedForSync(Config.SHM, Config.SHM, Config.SAMSUNG_SIGNER));
+        assertFalse(Config.trustedForSync(Config.SHM, Config.SHM, Config.CLOCK_SIGNER));
+        assertFalse(Config.trustedForSync(Config.SHM, Config.SHM, ""));
+        assertFalse(Config.trustedForSync(Config.SHM, Config.SAMSUNG_HEALTH, Config.SAMSUNG_HEALTH_SIGNER));
+    }
 }

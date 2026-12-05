@@ -142,4 +142,14 @@ public class SamsungHealthRegionTest {
         assertFalse(SamsungHealthRegion.shouldPreserveChinaApkFlag(workoutResultStack, false));
         assertFalse(SamsungHealthRegion.shouldPreserveChinaApkFlag(dashboardStack, true));
     }
+
+    @Test public void preservesWearableAvailabilityAndOnlyFallsBackWhenOriginalCheckFails() {
+        assertFalse(SamsungHealthRegion.resolveWearableUnavailable(false, true, true, true, true));
+        assertFalse(SamsungHealthRegion.resolveWearableUnavailable(false, true, true, true, false));
+        assertFalse(SamsungHealthRegion.resolveWearableUnavailable(true, true, true, true, true));
+        assertTrue(SamsungHealthRegion.resolveWearableUnavailable(true, true, true, true, false));
+        assertTrue(SamsungHealthRegion.resolveWearableUnavailable(true, false, true, true, true));
+        assertTrue(SamsungHealthRegion.resolveWearableUnavailable(true, true, false, true, true));
+        assertTrue(SamsungHealthRegion.resolveWearableUnavailable(true, true, true, false, true));
+    }
 }

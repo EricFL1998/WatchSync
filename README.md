@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.27**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.19.28**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -125,9 +125,9 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ## 配对健康检查
 
-在 **状态** 页点按 **一键配置配对应用** 并在 Root 管理器中确认。模块会查找已安装的 Wear OS 中国版或国际版、Galaxy Wearable、对应或统一版手表管理器，以及三星健康。授权前会校验签名。多个管理器同时存在时，优先使用唯一正在运行的版本。手表管理器由 Galaxy Wearable 的配对流程安装，一键准备支持的管理器范围大于具体的同步适配范围。
+在 **状态** 页点按 **一键配置配对应用** 并在 Root 管理器中确认。模块会查找已安装的 Wear OS 中国版或国际版、Galaxy Wearable、对应或统一版手表管理器、三星健康以及三星健康监测器。授权前会校验签名。多个管理器同时存在时，优先使用唯一正在运行的版本。手表管理器由 Galaxy Wearable 的配对流程安装，一键准备支持的管理器范围大于具体的同步适配范围。
 
-一键配置会处理附近设备等配对所需权限，并按已启用功能为兼容插件配置短信、日历、媒体、通知访问或勿扰访问。状态页显示自启动、后台 AppOps 和 Doze 的处理结果。手表连接状态还需要对端具备原生闹钟或计时器能力。
+一键配置会处理附近设备等配对所需权限，按已启用功能为兼容插件配置短信、日历、媒体、通知访问或勿扰访问，并在小米设备上直接写入电量和性能「无限制」策略、启用后台加锁、允许自启动与后台弹出界面、设置活跃应用待机桶，同时保护 Watch Sync 自身。状态页显示电量策略、后台加锁、自启动、后台 AppOps 和 Doze 的处理结果。手表连接状态还需要对端具备原生闹钟或计时器能力。
 
 **原生电量和性能策略** 适配小米电量和性能 **4.2.00（40200）**。在 LSPosed 选中 `com.miui.powerkeeper` 后重启。已准备且签名正确的应用，在没有既存电量设置时会使用「无限制」。可选的开机任务会恢复后台设置并重新绑定已授权的通知监听。支持的桥接授权也会在开机时刷新。划掉最近任务或重启后的实际保活仍受 HyperOS 和伴侣应用影响，需要真机回归。
 

@@ -26,8 +26,12 @@ final class SamsungHealthChinaMap {
 
     private static final String[] EXCLUDED_GMS_CALLER_PREFIXES = {
         "com.samsung.android.sdk.smp.push.",
+        "com.samsung.android.app.shealth.wearable.",
+        "com.samsung.android.sdk.healthconnectivity.",
         "com.google.firebase.",
         "com.google.android.gms.wearable.",
+        "com.google.android.gms.common.api.internal.",
+        "com.google.android.gms.common.internal.",
         "com.google.android.gms.auth.",
         "com.google.android.gms.signin.",
         "com.google.android.gms.fido.",

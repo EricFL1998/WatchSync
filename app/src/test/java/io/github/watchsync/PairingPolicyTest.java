@@ -65,4 +65,13 @@ public class PairingPolicyTest {
         PairingRootMain.ensureMainLooper(Object::new, () -> calls[0]++);
         assertEquals(1, calls[0]);
     }
+
+    @Test public void includesSamsungHealthMonitorAndRequestsBackgroundPermissions() {
+        assertEquals(PairingPolicy.Role.HEALTH, PairingPolicy.role(Config.SHM));
+        assertTrue(PairingPolicy.signerAllowed(Config.SHM, Config.SAMSUNG_HEALTH_SIGNER));
+        assertTrue(PairingPolicy.signerAllowed(Config.SHM, Config.SAMSUNG_SIGNER));
+        assertFalse(PairingPolicy.signerAllowed(Config.SHM, Config.CLOCK_SIGNER));
+        assertTrue(PairingRootMain.miuiBackgroundPermissionFields().contains("PERM_ID_AUTOSTART"));
+        assertTrue(PairingRootMain.miuiBackgroundPermissionFields().contains("PERM_ID_BACKGROUND_START_ACTIVITY"));
+    }
 }

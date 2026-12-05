@@ -134,10 +134,15 @@ public final class WatchModule extends XposedModule {
             }
             return;
         }
-        if (Config.SHM.equals(pkg) || Config.UNIFIED.equals(pkg)) {
+        if (Config.SHM.equals(pkg)) {
+            if (Config.trustedForSync(info, Config.SHM) && prefs.getBoolean(Config.HEALTH, false)) {
+                ShmCompat.installPhone(this, loader);
+            }
+            return;
+        }
+        if (Config.UNIFIED.equals(pkg)) {
             if (Config.signed(info, Config.SAMSUNG_SIGNER) && prefs.getBoolean(Config.HEALTH, false)) {
-                if (Config.SHM.equals(pkg)) ShmCompat.installPhone(this, loader);
-                else ShmCompat.installPlugin(this, loader);
+                ShmCompat.installPlugin(this, loader);
             }
             return;
         }

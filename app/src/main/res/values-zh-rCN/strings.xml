@@ -83,6 +83,7 @@
     <string name="shm">SHM Unlocker（三星健康监测器）</string>
     <string name="shm_setup">请安装三星健康监测器以使用 SHM Unlocker 功能。</string>
     <string name="shm_build">需要三星原签名的健康监测器。</string>
+    <string name="shm_scope">请在 LSPosed 作用域中勾选三星健康监测器，然后重启它。</string>
     <string name="shm_summary">使用 SHM 兼容功能。修改后请重启三星健康监测器和手表插件。</string>
     <string name="expanded">已展开</string>
     <string name="category_master_switch">%1$s总开关</string>
@@ -314,6 +315,7 @@
     <string name="pairing_galaxy_wearable">Galaxy Wearable</string>
     <string name="pairing_wear_cn">Wear OS 中国版</string>
     <string name="pairing_wear_global">Wear OS 国际版</string>
+    <string name="pairing_shm">三星健康监测器</string>
     <string name="pairing_manager_inactive">已安装多个手表管理器。请在 Galaxy Wearable 中打开已配对的手表后重试。</string>
     <string name="pairing_untrusted">应用已停用或签名证书不受支持。</string>
     <string name="pairing_permissions_result">已授予 %1$d 项权限 · %2$d 项不可用</string>
@@ -323,6 +325,8 @@
     <string name="pairing_battery_not_exempt">未确认电池优化豁免</string>
     <string name="pairing_no_restrictions">小米电量策略：无限制</string>
     <string name="pairing_no_restrictions_unavailable">未确认小米电量策略</string>
+    <string name="pairing_memory_locked">已后台加锁</string>
+    <string name="pairing_memory_lock_unavailable">未确认后台加锁</string>
     <string name="pairing_autostart_requested">已请求允许自启动</string>
     <string name="pairing_autostart_unavailable">无法配置自启动</string>
     <string name="pairing_open_once">请打开此应用一次，以便 Android 启动其服务。</string>

@@ -22,7 +22,7 @@ final class PairingPolicy {
     static Role role(String name) {
         if (WEAR_CN.equals(name) || WEAR_GLOBAL.equals(name)) return Role.WEAR_OS;
         if (HOST.equals(name)) return Role.WEARABLE;
-        if (SAMSUNG_HEALTH.equals(name)) return Role.HEALTH;
+        if (SAMSUNG_HEALTH.equals(name) || Config.SHM.equals(name)) return Role.HEALTH;
         if (Config.UNIFIED.equals(name) || "com.samsung.android.waterplugin".equals(name)
                 || "com.samsung.android.heartplugin".equals(name)
                 || name.matches("com\\.samsung\\.wearable\\.watch(?:[0-9]{1,2}|ultra)plugin")) {

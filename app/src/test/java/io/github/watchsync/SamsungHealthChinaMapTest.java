@@ -36,6 +36,25 @@ public class SamsungHealthChinaMapTest {
             new StackTraceElement("com.google.firebase.messaging.FirebaseMessaging", "getToken", "SourceFile", 1),
         };
         assertFalse(SamsungHealthChinaMap.shouldForceChinaMapAndLocation(firebaseStack));
+
+        StackTraceElement[] googleApiManagerStack = {
+            new StackTraceElement("com.google.android.gms.common.GoogleApiAvailability", "isGooglePlayServicesAvailable", "SourceFile", 1),
+            new StackTraceElement("com.google.android.gms.common.api.internal.zabk", "zak", "SourceFile", 1),
+            new StackTraceElement("com.google.android.gms.common.api.internal.GoogleApiManager", "handleMessage", "SourceFile", 1),
+        };
+        assertFalse(SamsungHealthChinaMap.shouldForceChinaMapAndLocation(googleApiManagerStack));
+
+        StackTraceElement[] gmsInternalClientStack = {
+            new StackTraceElement("com.google.android.gms.common.GoogleApiAvailability", "isGooglePlayServicesAvailable", "SourceFile", 1),
+            new StackTraceElement("com.google.android.gms.common.internal.zao", "zaa", "SourceFile", 1),
+        };
+        assertFalse(SamsungHealthChinaMap.shouldForceChinaMapAndLocation(gmsInternalClientStack));
+
+        StackTraceElement[] samsungWearableStack = {
+            new StackTraceElement("com.google.android.gms.common.GoogleApiAvailability", "isGooglePlayServicesAvailable", "SourceFile", 1),
+            new StackTraceElement("com.samsung.android.app.shealth.wearable.service.WearOsListenerService", "a", "SourceFile", 1),
+        };
+        assertFalse(SamsungHealthChinaMap.shouldForceChinaMapAndLocation(samsungWearableStack));
     }
 
     @Test public void detectsAmapNativeLibraries() throws Exception {

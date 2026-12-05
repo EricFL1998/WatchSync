@@ -1,6 +1,7 @@
 package io.github.watchsync;
 
 import android.content.ComponentName;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.app.AppOpsManager;
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
@@ -36,6 +38,14 @@ public final class PairingRootMain {
     private static final String BIND_NOTIFICATIONS = "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE";
     private static final String POLICY_ACCESS = "android.permission.ACCESS_NOTIFICATION_POLICY";
     private static final String POWER_USER_TABLE = "content://0@com.miui.powerkeeper.configure/userTable";
+    private static final List<String> MIUI_BG_PERMISSIONS = List.of(
+        "PERM_ID_AUTOSTART",
+        "PERM_ID_BACKGROUND_START_ACTIVITY"
+    );
+
+    static List<String> miuiBackgroundPermissionFields() {
+        return MIUI_BG_PERMISSIONS;
+    }
 
     private final Context context;
     private final int user;
@@ -129,12 +139,17 @@ public final class PairingRootMain {
             }
         }
         boolean selfAutostart = false;
-        if (miui && !boot) {
-            for (int i = 0; i < result.length(); i++) {
-                if ("prepared".equals(result.getJSONObject(i).optString("state"))) {
-                    selfAutostart = requestAutostart(BuildConfig.APPLICATION_ID);
-                    break;
-                }
+        boolean hasPrepared = false;
+        for (int i = 0; i < result.length(); i++) {
+            if ("prepared".equals(result.getJSONObject(i).optString("state"))) {
+                hasPrepared = true;
+                break;
+            }
+        }
+        if (hasPrepared) {
+            applyBackgroundKeepalive(BuildConfig.APPLICATION_ID);
+            if (miui && !boot) {
+                selfAutostart = requestMiuiPermissions(BuildConfig.APPLICATION_ID);
             }
         }
         return new JSONObject().put("rows", result).put("miui", miui)
@@ -181,12 +196,7 @@ public final class PairingRootMain {
             }
             prepareSpecialAccess(pkg, declared, selected, denied);
         }
-        String id = Integer.toString(user);
-        command("/system/bin/cmd", "appops", "set", "--user", id, pkg,
-            "RUN_ANY_IN_BACKGROUND", "allow");
-        command("/system/bin/cmd", "appops", "set", "--user", id, pkg,
-            "RUN_IN_BACKGROUND", "allow");
-        if (user == 0) command("/system/bin/cmd", "deviceidle", "whitelist", "+" + pkg);
+        boolean locked = applyBackgroundKeepalive(pkg);
         if (boot) {
             for (ComponentName listener : notificationServices(pkg)) {
                 if (!listenerApproved(listener)) continue;
@@ -201,11 +211,26 @@ public final class PairingRootMain {
         PowerManager power = context.getSystemService(PowerManager.class);
         boolean battery = power != null && power.isIgnoringBatteryOptimizations(pkg);
         boolean nativeBattery = miui && hasNoRestrictions(pkg);
-        boolean autostart = miui && !boot && requestAutostart(pkg);
+        boolean autostart = miui && !boot && requestMiuiPermissions(pkg);
         return new JSONObject().put("package", pkg).put("state", "prepared").put("granted", granted)
             .put("denied", denied).put("background", backgroundAllowed(info)).put("battery", battery)
-            .put("nativeBattery", nativeBattery).put("autostart", autostart)
+            .put("nativeBattery", nativeBattery).put("locked", locked).put("autostart", autostart)
             .put("listenersRequested", listenersRequested).put("listenersFailed", listenersFailed).put("stopped", stopped);
+    }
+
+    private boolean applyBackgroundKeepalive(String pkg) {
+        String id = Integer.toString(user);
+        command("/system/bin/cmd", "appops", "set", "--user", id, pkg,
+            "RUN_ANY_IN_BACKGROUND", "allow");
+        command("/system/bin/cmd", "appops", "set", "--user", id, pkg,
+            "RUN_IN_BACKGROUND", "allow");
+        command("/system/bin/cmd", "appops", "set", "--user", id, pkg,
+            "START_FOREGROUND", "allow");
+        command("/system/bin/cmd", "usagestats", "set-standby-bucket", "--user", id, pkg, "active");
+        if (user == 0) command("/system/bin/cmd", "deviceidle", "whitelist", "+" + pkg);
+        if (!miui) return false;
+        ensureNoRestrictions(pkg);
+        return lockInMemory(pkg);
     }
 
     private boolean backgroundAllowed(PackageInfo info) {
@@ -264,8 +289,34 @@ public final class PairingRootMain {
         return enabled.contains(component.flattenToString()) || enabled.contains(component.flattenToShortString());
     }
 
+    private boolean hasSignedPowerKeeper() {
+        return Config.signed(Config.info(context, PairingPolicy.POWERKEEPER), Config.CLOCK_SIGNER);
+    }
+
+    private void ensureNoRestrictions(String pkg) {
+        if (!hasSignedPowerKeeper()) return;
+        Uri uri = Uri.parse(POWER_USER_TABLE);
+        var resolver = context.getContentResolver();
+        try {
+            ContentValues values = new ContentValues();
+            values.put("userId", user);
+            values.put("pkgName", pkg);
+            values.put("bgControl", "noRestrict");
+            values.put("lastConfigured", System.currentTimeMillis());
+            resolver.insert(uri, values);
+        } catch (Exception ignored) { }
+        if (hasNoRestrictions(pkg)) return;
+        try {
+            Bundle args = new Bundle();
+            args.putInt("userId", user);
+            args.putString("pkgName", pkg);
+            args.putString("bgControl", "noRestrict");
+            resolver.call(uri, "userTableupdate", null, args);
+        } catch (Exception ignored) { }
+    }
+
     private boolean hasNoRestrictions(String pkg) {
-        if (!Config.powerKeeperSupported(Config.info(context, PairingPolicy.POWERKEEPER))) return false;
+        if (!hasSignedPowerKeeper()) return false;
         try {
             Uri uri = Uri.parse(POWER_USER_TABLE);
             var resolver = context.getContentResolver();
@@ -277,23 +328,39 @@ public final class PairingRootMain {
         } catch (Exception ignored) { return false; }
     }
 
-    private boolean requestAutostart(String pkg) {
+    private boolean lockInMemory(String pkg) {
+        try {
+            Class<?> manager = Class.forName("miui.process.ProcessManager");
+            var method = manager.getMethod("updateApplicationLockedState", String.class, int.class, boolean.class);
+            method.invoke(null, pkg, user, true);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean requestMiuiPermissions(String pkg) {
+        boolean autostartGranted = false;
         try {
             Context security = context.createPackageContext(PairingPolicy.SECURITY,
                 Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
             Class<?> type = Class.forName("com.miui.permission.PermissionManager", true, security.getClassLoader());
-            long permission = type.getField("PERM_ID_AUTOSTART").getLong(null);
-            var request = new android.os.Bundle();
-            request.putLong("extra_permission", permission);
-            request.putInt("extra_action", 3);
-            request.putStringArray("extra_package", new String[]{pkg});
-            request.putInt("extra_flags", 0);
-            request.putInt("extra_user_id", user);
             Uri authority = Uri.parse("content://" + user + "@com.lbe.security.miui.permmgr");
-            // SecurityCenter uses this exact request for its Background autostart switch.
-            context.getContentResolver().call(authority, "6", null, request);
-            return true;
-        } catch (ReflectiveOperationException | PackageManager.NameNotFoundException | RuntimeException ignored) { return false; }
+            for (String fieldName : MIUI_BG_PERMISSIONS) {
+                try {
+                    long permission = type.getField(fieldName).getLong(null);
+                    var request = new Bundle();
+                    request.putLong("extra_permission", permission);
+                    request.putInt("extra_action", 3);
+                    request.putStringArray("extra_package", new String[]{pkg});
+                    request.putInt("extra_flags", 0);
+                    request.putInt("extra_user_id", user);
+                    context.getContentResolver().call(authority, "6", null, request);
+                    if ("PERM_ID_AUTOSTART".equals(fieldName)) autostartGranted = true;
+                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+        } catch (ReflectiveOperationException | PackageManager.NameNotFoundException | RuntimeException ignored) { }
+        return autostartGranted;
     }
 
     private static boolean command(String... args) {

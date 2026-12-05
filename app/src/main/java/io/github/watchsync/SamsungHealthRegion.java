@@ -372,14 +372,21 @@ final class SamsungHealthRegion {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     Object res = chain.proceed();
-                    if (Boolean.TRUE.equals(res)) return Boolean.TRUE;
-                    if (chinaBuild && regionEnabled && !activeCountry.isChina()
-                            && isChinaWearableCompanionEnabled(loader, context)) {
-                        return Boolean.TRUE;
-                    }
-                    return res;
+                    if (!(res instanceof Boolean unavailable)) return res;
+                    if (!unavailable) return Boolean.FALSE;
+                    boolean chinaWearable = chinaBuild && regionEnabled && !activeCountry.isChina()
+                        && isChinaWearableCompanionEnabled(loader, context);
+                    return resolveWearableUnavailable(
+                        true, chinaBuild, regionEnabled, !activeCountry.isChina(), chinaWearable);
                 });
         }
+    }
+
+    static boolean resolveWearableUnavailable(boolean originalUnavailable, boolean isChinaBuild,
+                                              boolean isRegionEnabled, boolean nonChinaCountry,
+                                              boolean chinaWearableEnabled) {
+        if (!originalUnavailable) return false;
+        return !(isChinaBuild && isRegionEnabled && nonChinaCountry && chinaWearableEnabled);
     }
 
     private static boolean isChinaWearableCompanionEnabled(ClassLoader loader, Context fallbackContext) {

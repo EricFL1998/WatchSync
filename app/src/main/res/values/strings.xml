@@ -83,6 +83,7 @@
     <string name="shm">SHM Unlocker</string>
     <string name="shm_setup">Install Samsung Health Monitor to use the SHM Unlocker hooks.</string>
     <string name="shm_build">Requires the Samsung-signed Health Monitor.</string>
+    <string name="shm_scope">Enable Samsung Health Monitor in the LSPosed scope, then restart it.</string>
     <string name="shm_summary">Uses the SHM compatibility hooks. Restart Health Monitor and the watch plugin.</string>
     <string name="expanded">Expanded</string>
     <string name="category_master_switch">%1$s master switch</string>
@@ -317,6 +318,7 @@
     <string name="pairing_galaxy_wearable">Galaxy Wearable</string>
     <string name="pairing_wear_cn">Wear OS China</string>
     <string name="pairing_wear_global">Wear OS Global</string>
+    <string name="pairing_shm">Samsung Health Monitor</string>
     <string name="pairing_manager_inactive">Multiple managers are installed. Open the paired watch in Galaxy Wearable, then run setup again.</string>
     <string name="pairing_untrusted">The app is disabled or its signing certificate is unsupported.</string>
     <string name="pairing_permissions_result">%1$d permissions granted · %2$d unavailable</string>
@@ -326,6 +328,8 @@
     <string name="pairing_battery_not_exempt">Battery optimization exemption not confirmed</string>
     <string name="pairing_no_restrictions">Xiaomi battery: No restrictions</string>
     <string name="pairing_no_restrictions_unavailable">Xiaomi battery policy not confirmed</string>
+    <string name="pairing_memory_locked">Locked in memory</string>
+    <string name="pairing_memory_lock_unavailable">Memory lock not confirmed</string>
     <string name="pairing_autostart_requested">Autostart requested</string>
     <string name="pairing_autostart_unavailable">Autostart could not be applied</string>
     <string name="pairing_open_once">Open this app once so Android can start its services.</string>
