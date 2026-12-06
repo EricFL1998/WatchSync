@@ -84,4 +84,25 @@ public class StockWatchCompatibilityTest {
         assertFalse(WeatherBridge.needsLocationFallback(false, false, location, "city"));
         assertFalse(WeatherBridge.needsLocationFallback(false, false, "weather_message_refresh", ""));
     }
+
+    @Test public void matchesHyperOsWeatherProviderByNameOrAuthority() {
+        assertTrue(XiaomiWeather.matchesWeatherProvider("com.miui.weather2.providers.WeatherProvider", null));
+        assertTrue(XiaomiWeather.matchesWeatherProvider("miui.hyperos.NativeContentProvider", "weather;weatherinfo"));
+        assertTrue(XiaomiWeather.matchesWeatherProvider("miui.hyperos.NativeContentProvider", "weather"));
+        assertFalse(XiaomiWeather.matchesWeatherProvider("com.miui.weather2.providers.LocationProvider", "weather.location"));
+        assertFalse(XiaomiWeather.matchesWeatherProvider(null, null));
+    }
+
+    @Test public void enablesWatchCameraControllerWhenCameraCategoryIsActiveWithoutBluetoothPreview() {
+        assertTrue(StockWatchCamera.shouldEnableWatchController(true));
+        assertFalse(StockWatchCamera.shouldEnableWatchController(false));
+        assertEquals("watch-1", StockWatchCamera.selectAdvertiseTarget(
+            java.util.Set.of("watch-1"), java.util.Set.of(), java.util.Set.of()));
+        assertEquals("watch-1", StockWatchCamera.selectAdvertiseTarget(
+            java.util.Set.of("watch-1"), java.util.Set.of("watch-1"), java.util.Set.of()));
+        assertEquals("watch-2", StockWatchCamera.selectAdvertiseTarget(
+            java.util.Set.of("watch-1", "watch-2"), java.util.Set.of(), java.util.Set.of("watch-2")));
+        assertNull(StockWatchCamera.selectAdvertiseTarget(
+            java.util.Set.of("watch-1", "watch-2"), java.util.Set.of(), java.util.Set.of()));
+    }
 }

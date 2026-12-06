@@ -468,6 +468,37 @@ public final class SyncProvider extends ContentProvider {
                     if (extras != null) PhoneDnd.apply(context, extras.getBoolean("on"),
                         extras.getLong("end_at_ms"), extras.getInt("duration_minutes"));
                 }
+                case "watch_battery" -> {
+                    require(plugin);
+                    if (extras == null) return Bundle.EMPTY;
+                    boolean connected = extras.getBoolean("connected", false);
+                    int level = extras.getInt("level", -1);
+                    long updatedAt = extras.getLong("updated_at", System.currentTimeMillis());
+                    var edit = state.edit()
+                        .putBoolean("watch_battery_connected", connected)
+                        .putLong("watch_battery_time", updatedAt);
+                    if (connected && level >= 0 && level <= 100) {
+                        edit.putInt("watch_battery_level", level);
+                    } else if (!connected) {
+                        edit.putInt("watch_battery_level", -1);
+                    }
+                    String name = extras.getString("name");
+                    if (name != null && !name.isBlank()) {
+                        edit.putString("watch_battery_name", name.trim());
+                    }
+                    edit.apply();
+                }
+                case "get_watch_battery" -> {
+                    boolean xiaomiHealth = Config.XIAOMI_HEALTH.equals(caller)
+                        && Config.trustedForSync(info, Config.XIAOMI_HEALTH);
+                    require(own || xiaomiHealth);
+                    Bundle result = new Bundle();
+                    result.putBoolean("connected", state.getBoolean("watch_battery_connected", false));
+                    result.putInt("level", state.getInt("watch_battery_level", -1));
+                    result.putString("name", state.getString("watch_battery_name", ""));
+                    result.putLong("updated_at", state.getLong("watch_battery_time", 0L));
+                    return result;
+                }
                 case "refresh" -> {
                     require(own);
                     notifyAt(COMMAND_EVENT);

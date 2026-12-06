@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.ericfl1998.watchsync"
         minSdk = 33
         targetSdk = 36
-        versionCode = 54
-        versionName = "0.19.33"
+        versionCode = 55
+        versionName = "0.19.34"
     }
 
     buildFeatures {

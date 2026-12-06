@@ -75,7 +75,7 @@ final class WearBridge {
         weather = new WeatherBridge(context, options, this);
         stockCamera = new StockWatchCamera(this, context, options, cameraWorker);
         optionListener = (p, key) -> {
-            if (Config.CAMERA_PREVIEW.equals(key) || Config.SyncCategory.CAMERA.key.equals(key)) {
+            if (Config.SyncCategory.CAMERA.key.equals(key) || Config.categoryOf(key) == Config.SyncCategory.CAMERA) {
                 stockCamera.refreshAdvertisement();
             }
             else if (Config.WEATHER.equals(key) || Config.SyncCategory.SYSTEM_APPS.key.equals(key)) weather.refresh();
@@ -182,8 +182,13 @@ final class WearBridge {
             Set<String> connected = nodes();
             if (connected.isEmpty()) {
                 status("connection", "disconnected");
+                WatchModule.safely("clear disconnected watch battery",
+                    () -> WatchBatteryBridge.pollStoredBattery(context, false));
                 return;
             }
+            stockCamera.ensureAdvertised();
+            WatchModule.safely("poll stored watch battery",
+                () -> WatchBatteryBridge.pollStoredBattery(context, true));
             Set<String> clockPeers = capabilityNodes(ALARM_CAPABILITY);
             if (java.util.Collections.disjoint(connected, clockPeers)) {
                 clockPeers = capabilityNodes(TIMER_CAPABILITY);

@@ -41,6 +41,7 @@ final class StockWatchCamera {
     private boolean paused;
     private boolean cameraStartedSent;
     private int mappingRetries;
+    private volatile String lastAdvertisedNode;
 
     StockWatchCamera(WearBridge wear, Context context, SharedPreferences options, ScheduledExecutorService executor) {
         this.wear = wear;
@@ -52,8 +53,30 @@ final class StockWatchCamera {
 
     boolean enabled() { return Config.enabled(options, Config.CAMERA_PREVIEW, false); }
 
+    static boolean shouldEnableWatchController(boolean cameraCategoryOn) {
+        return cameraCategoryOn;
+    }
+
+    boolean wantsWatchAppEnabled() {
+        return shouldEnableWatchController(Config.SyncCategory.CAMERA.enabled(options));
+    }
+
     boolean protectsAdvertisedController() {
         return advertisement.contains("node");
+    }
+
+    static String selectAdvertiseTarget(Set<String> connected, Set<String> cameraCapable, Set<String> alarmCapable) {
+        if (connected == null || connected.isEmpty()) return null;
+        Set<String> eligible = new HashSet<>(cameraCapable);
+        eligible.retainAll(connected);
+        if (eligible.isEmpty()) {
+            eligible.addAll(alarmCapable);
+            eligible.retainAll(connected);
+        }
+        if (eligible.isEmpty()) {
+            eligible.addAll(connected);
+        }
+        return eligible.size() == 1 ? eligible.iterator().next() : null;
     }
 
     void attach() {
@@ -63,10 +86,18 @@ final class StockWatchCamera {
     }
 
     void refreshAdvertisement() {
+        lastAdvertisedNode = null;
         executor.execute(() -> safe(this::beginAdvertisement));
     }
 
+    void ensureAdvertised() {
+        if (wantsWatchAppEnabled() && lastAdvertisedNode == null) {
+            executor.execute(() -> safe(this::beginAdvertisement));
+        }
+    }
+
     void refreshAfterConnection() {
+        lastAdvertisedNode = null;
         executor.schedule(() -> safe(this::beginAdvertisement), 2, TimeUnit.SECONDS);
     }
 
@@ -81,32 +112,27 @@ final class StockWatchCamera {
     }
 
     private void advertise() throws Exception {
-        if (!enabled() || !phoneReady()) {
+        if (!wantsWatchAppEnabled()) {
             if (session != 0) stop(true);
             return;
         }
         Set<String> connected = wear.nodes();
-        Set<String> eligible = new HashSet<>(wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY));
-        eligible.retainAll(connected);
-        if (eligible.isEmpty()) {
-            // The Camera Controller activity may be disabled while its OOBE listener remains installed.
-            eligible.addAll(wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
-            eligible.retainAll(connected);
-        }
-        if (eligible.size() != 1) return;
-        String target = eligible.iterator().next();
-        if (!isBonded(wear.cameraWatchAddress(target))) {
+        String target = selectAdvertiseTarget(connected,
+            wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY),
+            wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
+        if (target == null) return;
+        if (session != 0 && !target.equals(node)) stop(true);
+        wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+        lastAdvertisedNode = target;
+        advertisement.edit().putString("node", target).apply();
+        wear.status("camera_gate", "bt_enabled");
+        if (enabled() && phoneReady() && !isBonded(wear.cameraWatchAddress(target))) {
             wear.status("camera_preview", "pairing");
             if (mappingRetries > 0) {
                 mappingRetries--;
                 executor.schedule(() -> safe(this::advertise), 1, TimeUnit.SECONDS);
             }
-            return;
         }
-        if (session != 0 && !target.equals(node)) stop(true);
-        wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
-        advertisement.edit().putString("node", target).apply();
-        wear.status("camera_gate", "bt_enabled");
     }
 
     boolean intercept(Object event) throws Exception {

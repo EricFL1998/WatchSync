@@ -219,6 +219,7 @@ public final class WatchModule extends XposedModule {
         if (Config.XIAOMI_HEALTH.equals(pkg) && !xiaomiHealthHooked && Config.trustedForSync(info, Config.XIAOMI_HEALTH)) {
             xiaomiHealthHooked = true;
             installFeature("Xiaomi Health scale export", () -> XiaomiScaleSource.install(this, app, loader, prefs, pkg.equals(processName)));
+            installFeature("Xiaomi Health watch battery widget", () -> WatchBatteryBridge.installXiaomiHealth(this, app, loader));
             if (pkg.equals(processName)) {
                 installFeature("Xiaomi Health record bridge", () -> XiaomiHealthData.install(this, app, loader, prefs));
                 installFeature("Xiaomi Health connection indicator", () -> XiaomiHealthIndicator.install(this, loader, prefs));
@@ -333,7 +334,7 @@ public final class WatchModule extends XposedModule {
                 "com.samsung.android.companionapps.cameracontroller.interfaceconnection.CamCtrlEnableSender");
             Method validate = Reflect.method(sender, "validateDevice");
             hook(Reflect.method(sender, "sendMessage", Context.class)).intercept(chain -> {
-                if (wear.stockCamera.enabled()) {
+                if (wear.stockCamera.wantsWatchAppEnabled()) {
                     wear.stockCamera.refreshAdvertisement();
                     return null;
                 }
@@ -350,6 +351,7 @@ public final class WatchModule extends XposedModule {
                 return result;
             });
         });
+        installFeature("watch battery widget bridge", () -> WatchBatteryBridge.installPlugin(this, loader, app));
         safely("native Xiaomi SMS", () -> MessagesBridge.install(this, loader, app, prefs));
         safely("native calendar", () -> CalendarBridge.install(this, loader, app, prefs));
         installFeature("Android gallery albums", () -> GalleryAlbums.install(this, loader, app));
