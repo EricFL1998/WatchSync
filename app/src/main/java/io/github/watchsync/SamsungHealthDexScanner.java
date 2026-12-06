@@ -1,6 +1,7 @@
 package io.github.watchsync;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -28,6 +29,14 @@ final class SamsungHealthDexScanner {
     private static final String RETROFIT_BASE_URL_SLASH = "baseUrl must end in /: ";
     private static final String GMS_WEARABLE_TAG = "SHEALTH#WI#GmsWearableHelper";
     private static final String CHINA_WEARABLE_PKG_B64 = "Y29tLmdvb2dsZS5hbmRyb2lkLndlYXJhYmxlLmFwcC5jbg==";
+    private static final String ANIMATED_REPORT_SERVER = "animated_report_server";
+    private static final String ANIMATED_REPORT_PROD_URL =
+        "https://static-web.samsungknowledge.com/animated-report/index.html";
+
+    private static volatile String cachedApkPath;
+    private static volatile long cachedApkModified;
+    private static volatile long cachedApkLength;
+    private static volatile Targets cachedApkTargets;
 
     static final class MethodRef {
         final String className;
@@ -60,9 +69,10 @@ final class SamsungHealthDexScanner {
         final Set<String> discoverRetrofitOwners;
         final List<MethodRef> retrofitBaseUrlMethods;
         final List<MethodRef> gmsWearableHelperChecks;
+        final Set<String> animatedReportLanguageOwners;
 
         Targets(List<MethodRef> chinaApkChecks, List<MethodRef> cscCountryGetters) {
-            this(chinaApkChecks, cscCountryGetters, List.of(), Set.of(), List.of(), List.of());
+            this(chinaApkChecks, cscCountryGetters, List.of(), Set.of(), List.of(), List.of(), Set.of());
         }
 
         Targets(List<MethodRef> chinaApkChecks,
@@ -71,12 +81,24 @@ final class SamsungHealthDexScanner {
                 Set<String> discoverRetrofitOwners,
                 List<MethodRef> retrofitBaseUrlMethods,
                 List<MethodRef> gmsWearableHelperChecks) {
+            this(chinaApkChecks, cscCountryGetters, programBaseUrlGetters, discoverRetrofitOwners,
+                retrofitBaseUrlMethods, gmsWearableHelperChecks, Set.of());
+        }
+
+        Targets(List<MethodRef> chinaApkChecks,
+                List<MethodRef> cscCountryGetters,
+                List<MethodRef> programBaseUrlGetters,
+                Set<String> discoverRetrofitOwners,
+                List<MethodRef> retrofitBaseUrlMethods,
+                List<MethodRef> gmsWearableHelperChecks,
+                Set<String> animatedReportLanguageOwners) {
             this.chinaApkChecks = chinaApkChecks;
             this.cscCountryGetters = cscCountryGetters;
             this.programBaseUrlGetters = programBaseUrlGetters;
             this.discoverRetrofitOwners = discoverRetrofitOwners;
             this.retrofitBaseUrlMethods = retrofitBaseUrlMethods;
             this.gmsWearableHelperChecks = gmsWearableHelperChecks;
+            this.animatedReportLanguageOwners = animatedReportLanguageOwners;
         }
     }
 
@@ -87,6 +109,7 @@ final class SamsungHealthDexScanner {
         final Set<String> discoverOwners = new LinkedHashSet<>();
         final Set<MethodRef> retrofitBaseUrls = new LinkedHashSet<>();
         final Set<MethodRef> gmsWearableChecks = new LinkedHashSet<>();
+        final Set<String> animatedReportOwners = new LinkedHashSet<>();
 
         Targets build() {
             return new Targets(
@@ -95,7 +118,8 @@ final class SamsungHealthDexScanner {
                 new ArrayList<>(programBaseUrls),
                 new LinkedHashSet<>(discoverOwners),
                 new ArrayList<>(retrofitBaseUrls),
-                new ArrayList<>(gmsWearableChecks)
+                new ArrayList<>(gmsWearableChecks),
+                new LinkedHashSet<>(animatedReportOwners)
             );
         }
     }
@@ -107,6 +131,14 @@ final class SamsungHealthDexScanner {
         if (apkPath == null || apkPath.isEmpty()) {
             return collector.build();
         }
+        File file = new File(apkPath);
+        long modified = file.lastModified();
+        long length = file.length();
+        Targets cached = cachedApkTargets;
+        if (cached != null && apkPath.equals(cachedApkPath)
+                && modified == cachedApkModified && length == cachedApkLength && length > 0) {
+            return cached;
+        }
         try (ZipFile zip = new ZipFile(apkPath)) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
@@ -117,8 +149,16 @@ final class SamsungHealthDexScanner {
                 scanDex(bytes, collector);
             }
         } catch (Throwable ignored) {
+            return collector.build();
         }
-        return collector.build();
+        Targets result = collector.build();
+        if (length > 0) {
+            cachedApkPath = apkPath;
+            cachedApkModified = modified;
+            cachedApkLength = length;
+            cachedApkTargets = result;
+        }
+        return result;
     }
 
     static void scanDex(byte[] dexBytes, Set<MethodRef> chinaApkOut, Set<MethodRef> cscGettersOut) {
@@ -156,6 +196,8 @@ final class SamsungHealthDexScanner {
         int idxBaseUrlSlash = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, RETROFIT_BASE_URL_SLASH);
         int idxWearableTag = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, GMS_WEARABLE_TAG);
         int idxChinaWearPkg = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, CHINA_WEARABLE_PKG_B64);
+        int idxAnimatedReportServer = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, ANIMATED_REPORT_SERVER);
+        int idxAnimatedReportUrl = findStringIndex(buf, dexBytes, stringIdsSize, stringIdsOff, ANIMATED_REPORT_PROD_URL);
 
         boolean checkFlavor = idxChina >= 0 && (idxChinaFinal >= 0 || idxProdFinal >= 0);
         boolean checkCsc = idxCscTag >= 0 && idxCommonCsc >= 0;
@@ -163,8 +205,9 @@ final class SamsungHealthDexScanner {
         boolean checkDiscoverOwner = idxDiscoverStage >= 0 && idxCnFitnessUrl >= 0;
         boolean checkRetrofitBaseUrl = idxBaseUrlNull >= 0 && idxBaseUrlSlash >= 0;
         boolean checkGmsWearable = idxWearableTag >= 0 && idxChinaWearPkg >= 0;
+        boolean checkAnimatedReport = idxAnimatedReportServer >= 0 && idxAnimatedReportUrl >= 0;
         if (!checkFlavor && !checkCsc && !checkProgramUrl && !checkDiscoverOwner
-                && !checkRetrofitBaseUrl && !checkGmsWearable) {
+                && !checkRetrofitBaseUrl && !checkGmsWearable && !checkAnimatedReport) {
             return;
         }
 
@@ -172,7 +215,7 @@ final class SamsungHealthDexScanner {
             ? findProtoNoArg(buf, dexBytes, stringIdsSize, stringIdsOff, typeIdsSize, typeIdsOff,
                 protoIdsSize, protoIdsOff, "Z")
             : -1;
-        int protoStringNoArg = checkProgramUrl
+        int protoStringNoArg = (checkProgramUrl || checkAnimatedReport)
             ? findProtoNoArg(buf, dexBytes, stringIdsSize, stringIdsOff, typeIdsSize, typeIdsOff,
                 protoIdsSize, protoIdsOff, "Ljava/lang/String;")
             : -1;
@@ -208,10 +251,12 @@ final class SamsungHealthDexScanner {
                 int codeOff = readUleb128(dexBytes, pos);
                 inspectMethod(buf, dexBytes, stringIdsOff, typeIdsOff, protoIdsOff, methodIdsSize, methodIdsOff,
                     methodIdx, accessFlags, codeOff,
-                    checkFlavor, checkCsc, checkProgramUrl, checkDiscoverOwner, checkRetrofitBaseUrl, checkGmsWearable,
+                    checkFlavor, checkCsc, checkProgramUrl, checkDiscoverOwner, checkRetrofitBaseUrl,
+                    checkGmsWearable, checkAnimatedReport,
                     idxChina, idxChinaFinal, idxProdFinal, idxCscTag, idxCommonCsc,
                     idxDiscoverStage, idxCnFitnessHost, idxCnFitnessUrl,
                     idxBaseUrlNull, idxBaseUrlSlash, idxWearableTag, idxChinaWearPkg,
+                    idxAnimatedReportServer, idxAnimatedReportUrl,
                     protoBoolNoArg, protoStringNoArg, protoContextToString, stringTypeIdx, out);
             }
 
@@ -223,10 +268,11 @@ final class SamsungHealthDexScanner {
                 int codeOff = readUleb128(dexBytes, pos);
                 inspectMethod(buf, dexBytes, stringIdsOff, typeIdsOff, protoIdsOff, methodIdsSize, methodIdsOff,
                     methodIdx, accessFlags, codeOff,
-                    false, false, false, checkDiscoverOwner, checkRetrofitBaseUrl, checkGmsWearable,
+                    false, false, false, checkDiscoverOwner, checkRetrofitBaseUrl, checkGmsWearable, false,
                     idxChina, idxChinaFinal, idxProdFinal, idxCscTag, idxCommonCsc,
                     idxDiscoverStage, idxCnFitnessHost, idxCnFitnessUrl,
                     idxBaseUrlNull, idxBaseUrlSlash, idxWearableTag, idxChinaWearPkg,
+                    idxAnimatedReportServer, idxAnimatedReportUrl,
                     protoBoolNoArg, protoStringNoArg, protoContextToString, stringTypeIdx, out);
             }
         }
@@ -237,12 +283,13 @@ final class SamsungHealthDexScanner {
                                       int methodIdx, int accessFlags, int codeOff,
                                       boolean checkFlavor, boolean checkCsc, boolean checkProgramUrl,
                                       boolean checkDiscoverOwner, boolean checkRetrofitBaseUrl,
-                                      boolean checkGmsWearable,
+                                      boolean checkGmsWearable, boolean checkAnimatedReport,
                                       int idxChina, int idxChinaFinal, int idxProdFinal,
                                       int idxCscTag, int idxCommonCsc,
                                       int idxDiscoverStage, int idxCnFitnessHost, int idxCnFitnessUrl,
                                       int idxBaseUrlNull, int idxBaseUrlSlash,
                                       int idxWearableTag, int idxChinaWearPkg,
+                                      int idxAnimatedReportServer, int idxAnimatedReportUrl,
                                       int protoBoolNoArg, int protoStringNoArg, int protoContextToString,
                                       int stringTypeIdx, Collector out) {
         if (codeOff <= 0 || codeOff + 16 > dexBytes.length) return;
@@ -259,9 +306,10 @@ final class SamsungHealthDexScanner {
         boolean wantRetrofitBaseUrl = checkRetrofitBaseUrl && !isStatic && stringTypeIdx >= 0
             && isSingleParamProto(buf, dexBytes, protoIdsOff, protoIdx, stringTypeIdx);
         boolean wantGmsWearable = checkGmsWearable && !isStatic && protoIdx == protoBoolNoArg;
+        boolean wantAnimatedReport = checkAnimatedReport && isStatic && protoIdx == protoStringNoArg;
 
         if (!wantFlavor && !wantCsc && !wantProgramUrl && !wantDiscoverOwner
-                && !wantRetrofitBaseUrl && !wantGmsWearable) {
+                && !wantRetrofitBaseUrl && !wantGmsWearable && !wantAnimatedReport) {
             return;
         }
 
@@ -293,6 +341,11 @@ final class SamsungHealthDexScanner {
         if (wantGmsWearable && containsBothStrings(buf, insnsOff, insnsSize, idxWearableTag, idxChinaWearPkg)) {
             MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
             if (ref != null) out.gmsWearableChecks.add(ref);
+        }
+        if (wantAnimatedReport && containsBothStrings(buf, insnsOff, insnsSize,
+                idxAnimatedReportServer, idxAnimatedReportUrl)) {
+            MethodRef ref = readMethodRef(buf, dexBytes, stringIdsOff, typeIdsOff, methodOff);
+            if (ref != null) out.animatedReportOwners.add(ref.className);
         }
     }
 

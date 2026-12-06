@@ -103,6 +103,7 @@ public final class WatchModule extends XposedModule {
         installFeature("Samsung Health region spoofing", () -> SamsungHealthRegion.install(this, loader, context, prefs));
         installFeature("Samsung Health China map & location lock", () -> SamsungHealthChinaMap.install(this, loader, prefs));
         installFeature("Samsung Health partner bridge", () -> SamsungHealthBridge.install(this, loader, prefs));
+        installFeature("Samsung Health extra feature unlocks", () -> SamsungHealthFeatures.install(this, loader, context, prefs));
         installFeature("Samsung Health food scan photos", () -> installFoodScanPhoto(loader, context));
     }
 

@@ -236,6 +236,10 @@
     <string name="shealth_china_map_build">Requires a China Samsung Health build with the bundled AMap SDK (e.g., 7.1.4.004).</string>
     <string name="shealth_bridge">Health Service bridge (SH Bridge)</string>
     <string name="shealth_bridge_summary">Allow China Health Service 3.x (WeChat Sports, Omron devices, meal scan, and legacy HealthDataStore/PHD SDK partners) on both global and region-spoofed China Samsung Health 7.x. Releases Health SDK policy and consent checks for partner apps.</string>
+    <string name="shealth_watch_trackers">Unlock Watch8 trackers (Vascular Load &amp; Antioxidant)</string>
+    <string name="shealth_watch_trackers_summary">Unlock Vascular Load and Antioxidant Index on the phone side by patching watch capability checks and Watch8 tracker flags. Actual watch-side measurement still depends on watch hardware and firmware.</string>
+    <string name="shealth_quarterly_recap">Unlock 3-month recap</string>
+    <string name="shealth_quarterly_recap_summary">Bypass the KR/US region gate and Korean/English language whitelist to show the 3-month animated health recap card on Home in Chinese and other locales.</string>
     <string name="health_service_compat">Health Service 3.0.01+ compat (AI Meal Scanner)</string>
     <string name="health_service_compat_summary">Bypass the One UI SemFloatingFeature startup crash in China Health Service 3.0.01+ on non-Samsung phones, enable AI Meal Scanner (Douguo food recognition), and provide a local Samsung Account fallback when system Samsung Account is absent.</string>
     <string name="health_service_compat_build">Requires original Samsung-signed China Health Service (com.samsung.android.swsportplugin).</string>

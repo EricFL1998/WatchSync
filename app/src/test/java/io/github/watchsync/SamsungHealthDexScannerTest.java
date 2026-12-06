@@ -53,6 +53,104 @@ public class SamsungHealthDexScannerTest {
             new LinkedHashSet<>(targets.gmsWearableHelperChecks));
     }
 
+    @Test public void discoversAnimatedReportLanguageOwnerFromDexBytecode() {
+        byte[] dex = buildAnimatedReportDex();
+        SamsungHealthDexScanner.Collector out = new SamsungHealthDexScanner.Collector();
+        SamsungHealthDexScanner.scanDex(dex, out);
+        SamsungHealthDexScanner.Targets targets = out.build();
+
+        assertEquals(Set.of("io0"), targets.animatedReportLanguageOwners);
+    }
+
+    private static byte[] buildAnimatedReportDex() {
+        String[] strings = {
+            "L",
+            "Lio0;",
+            "Ljava/lang/String;",
+            "animated_report_server",
+            "c",
+            "https://static-web.samsungknowledge.com/animated-report/index.html",
+        };
+        // Types sorted by string index: Lio0;(1), Ljava/lang/String;(2)
+        int[] typeStringIdx = { 1, 2 };
+
+        int headerSize = 112;
+        int stringIdsOff = headerSize;
+        int typeIdsOff = stringIdsOff + strings.length * 4;
+        int protoIdsOff = typeIdsOff + typeStringIdx.length * 4;
+        // 0: ()Ljava/lang/String;
+        int protoCount = 1;
+        int methodIdsOff = protoIdsOff + protoCount * 12;
+        // 0: io0.c()Ljava/lang/String;
+        int methodCount = 1;
+        int classDefsOff = methodIdsOff + methodCount * 8;
+        int dataOff = classDefsOff + 32;
+
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        int[] stringDataOffs = new int[strings.length];
+        for (int i = 0; i < strings.length; i++) {
+            stringDataOffs[i] = dataOff + data.size();
+            byte[] utf8 = strings[i].getBytes(StandardCharsets.UTF_8);
+            data.write(utf8.length);
+            data.write(utf8, 0, utf8.length);
+            data.write(0);
+        }
+        pad4(data, dataOff);
+
+        // c()String: const-string v0, 3 ("animated_report_server"); const-string/jumbo v1, 5 (prod url); return-object v1
+        int codeOff = dataOff + data.size();
+        writeCodeItem(data, new int[] { 0x001a, 3, 0x011b, 5, 0, 0x0111 });
+        pad4(data, dataOff);
+
+        int classDataOff = dataOff + data.size();
+        data.write(0); // static fields
+        data.write(0); // instance fields
+        data.write(1); // direct methods
+        data.write(0); // virtual methods
+        writeUleb128(data, 0); // method 0
+        writeUleb128(data, 0x09); // ACC_PUBLIC | ACC_STATIC
+        writeUleb128(data, codeOff);
+
+        int totalSize = dataOff + data.size();
+        byte[] dex = new byte[totalSize];
+        ByteBuffer buf = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN);
+        buf.put(new byte[] { 'd', 'e', 'x', '\n', '0', '3', '5', 0 });
+        buf.putInt(32, totalSize);
+        buf.putInt(36, headerSize);
+        buf.putInt(40, 0x12345678);
+        buf.putInt(56, strings.length);
+        buf.putInt(60, stringIdsOff);
+        buf.putInt(64, typeStringIdx.length);
+        buf.putInt(68, typeIdsOff);
+        buf.putInt(72, protoCount);
+        buf.putInt(76, protoIdsOff);
+        buf.putInt(88, methodCount);
+        buf.putInt(92, methodIdsOff);
+        buf.putInt(96, 1);
+        buf.putInt(100, classDefsOff);
+
+        for (int i = 0; i < strings.length; i++) buf.putInt(stringIdsOff + i * 4, stringDataOffs[i]);
+        for (int i = 0; i < typeStringIdx.length; i++) buf.putInt(typeIdsOff + i * 4, typeStringIdx[i]);
+
+        // proto 0: ()String -> shorty="L"(0), ret=1(String), params=0
+        buf.putInt(protoIdsOff, 0);
+        buf.putInt(protoIdsOff + 4, 1);
+        buf.putInt(protoIdsOff + 8, 0);
+
+        // method 0: io0.c()String -> class=0(Lio0;), proto=0, name=4("c")
+        buf.putShort(methodIdsOff, (short) 0);
+        buf.putShort(methodIdsOff + 2, (short) 0);
+        buf.putInt(methodIdsOff + 4, 4);
+
+        // class_def 0: class_idx=0(Lio0;), class_data_off=classDataOff
+        buf.putInt(classDefsOff, 0);
+        buf.putInt(classDefsOff + 24, classDataOff);
+
+        byte[] payload = data.toByteArray();
+        System.arraycopy(payload, 0, dex, dataOff, payload.length);
+        return dex;
+    }
+
     private static byte[] buildExtendedDex() {
         // Lexicographically sorted string table matching DEX format rules.
         String[] strings = {

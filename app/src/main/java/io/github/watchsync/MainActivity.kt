@@ -793,6 +793,12 @@ class MainActivity : ComponentActivity() {
                             Feature(preferences, Config.SHEALTH_BRIDGE, getString(R.string.shealth_bridge),
                                 if (shealthReady) getString(R.string.shealth_bridge_summary) else shealthUnavailableSummary,
                                 available = shealthReady)
+                            Feature(preferences, Config.SHEALTH_WATCH_TRACKERS, getString(R.string.shealth_watch_trackers),
+                                if (shealthReady) getString(R.string.shealth_watch_trackers_summary) else shealthUnavailableSummary,
+                                available = shealthReady)
+                            Feature(preferences, Config.SHEALTH_QUARTERLY_RECAP, getString(R.string.shealth_quarterly_recap),
+                                if (shealthReady) getString(R.string.shealth_quarterly_recap_summary) else shealthUnavailableSummary,
+                                available = shealthReady)
                             val healthServiceReady = healthServiceSupported && healthServiceScoped
                             val healthServiceSummary = when {
                                 !healthServiceSupported -> getString(R.string.health_service_compat_build)
