@@ -93,7 +93,7 @@ public class StockWatchCompatibilityTest {
         assertFalse(XiaomiWeather.matchesWeatherProvider(null, null));
     }
 
-    @Test public void enablesWatchCameraControllerWhenCameraCategoryIsActiveWithoutBluetoothPreview() {
+    @Test public void enablesWatchCameraControllerWhenCameraCategoryIsActiveWithoutBluetoothPreview() throws Exception {
         assertTrue(StockWatchCamera.shouldEnableWatchController(true));
         assertFalse(StockWatchCamera.shouldEnableWatchController(false));
         assertEquals("watch-1", StockWatchCamera.selectAdvertiseTarget(
@@ -104,5 +104,17 @@ public class StockWatchCompatibilityTest {
             java.util.Set.of("watch-1", "watch-2"), java.util.Set.of(), java.util.Set.of("watch-2")));
         assertNull(StockWatchCamera.selectAdvertiseTarget(
             java.util.Set.of("watch-1", "watch-2"), java.util.Set.of(), java.util.Set.of()));
+
+        assertTrue(StockWatchCamera.shouldBlockStockDisable(false));
+        assertFalse(StockWatchCamera.shouldBlockStockDisable(true));
+
+        org.json.JSONObject enablePayload = new org.json.JSONObject(
+            StockWatchCamera.buildWatchAppEnablePayload(StockWatchCamera.WATCH_CAMERA_PACKAGE));
+        assertEquals("app_enable", enablePayload.getString("msgId"));
+        assertEquals(1, enablePayload.getInt("msgType"));
+        org.json.JSONObject data = enablePayload.getJSONObject("data");
+        assertTrue(data.getBoolean("requestEnableStatus"));
+        assertEquals(StockWatchCamera.WATCH_CAMERA_PACKAGE, data.getString("packageName"));
+        assertEquals("", data.getString("className"));
     }
 }

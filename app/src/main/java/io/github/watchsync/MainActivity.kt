@@ -1386,7 +1386,7 @@ class MainActivity : ComponentActivity() {
         }
         if (key == Config.HYPERMODES_SLEEP || key == Config.HYPERMODES_MODES || key == Config.HYPERMODES_CINEMA
             || key == Config.HYPERMODES_AUTOMATIONS || key == Config.SyncCategory.MODES.key) {
-            updateRoutinesTransportPermissions(preferences, force = value && key != Config.HYPERMODES_CINEMA)
+            updateRoutinesTransportPermissions(preferences, force = value)
         }
         if (key == Config.WEATHER || key == Config.SyncCategory.SYSTEM_APPS.key) {
             local.edit().remove("status_weather").remove("status_time_weather").apply()
@@ -1416,10 +1416,12 @@ class MainActivity : ComponentActivity() {
         val allowSleep = Config.sleepSyncEnabled(preferences)
         val allowCinema = Config.enabled(preferences, Config.HYPERMODES_CINEMA, false)
         val allowAutomations = Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false)
-        if (local.getBoolean(SyncProvider.ALLOW_CINEMA, false) != allowCinema) {
+        val cinemaChanged = local.getBoolean(SyncProvider.ALLOW_CINEMA, false) != allowCinema
+        if (cinemaChanged) {
             local.edit().putBoolean(SyncProvider.ALLOW_CINEMA, allowCinema).apply()
         }
-        val changed = local.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false) != allowModes
+        val changed = cinemaChanged
+            || local.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false) != allowModes
             || local.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false) != allowSleep
             || local.getBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, false) != allowAutomations
         if (changed) {

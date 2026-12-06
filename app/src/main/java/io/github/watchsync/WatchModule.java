@@ -222,6 +222,7 @@ public final class WatchModule extends XposedModule {
             installFeature("Xiaomi Health watch battery widget", () -> WatchBatteryBridge.installXiaomiHealth(this, app, loader));
             if (pkg.equals(processName)) {
                 installFeature("Xiaomi Health record bridge", () -> XiaomiHealthData.install(this, app, loader, prefs));
+                installFeature("Xiaomi Health device list", () -> XiaomiHealthDeviceList.install(this, app, loader));
                 installFeature("Xiaomi Health connection indicator", () -> XiaomiHealthIndicator.install(this, loader, prefs));
             }
             return;
@@ -338,17 +339,39 @@ public final class WatchModule extends XposedModule {
                     wear.stockCamera.refreshAdvertisement();
                     return null;
                 }
-                // On the unsupported stock path the sender disables the whole controller on CN firmware.
-                if (wear.stockCamera.protectsAdvertisedController()
-                        && Boolean.FALSE.equals(validate.invoke(chain.getThisObject()))) return null;
+                // Never let the unsupported stock path send "app_disable" (which permanently disables
+                // the entire watch Camera Controller package on CN watch firmware).
+                boolean isSamsung = Boolean.TRUE.equals(validate.invoke(chain.getThisObject()));
+                if (StockWatchCamera.shouldBlockStockDisable(isSamsung)) return null;
                 return chain.proceed();
             });
+            // Defense-in-depth: block the static callback that broadcasts "app_disable" to all nodes.
+            for (Method m : sender.getDeclaredMethods()) {
+                if ("sendMessage$lambda$3".equals(m.getName())) {
+                    hook(m).intercept(chain -> null);
+                }
+            }
             hook(validate).intercept(chain -> {
                 Object result = chain.proceed();
                 if (Boolean.FALSE.equals(result) && Config.enabled(prefs, Config.CAMERA_PROBE, false)) {
                     wear.observeCameraGate();
                 }
                 return result;
+            });
+            safely("camera SupportApi patch", () -> {
+                Class<?> supportApi = Reflect.type(loader,
+                    "com.samsung.android.companionapps.cameracontroller.event.SupportApi");
+                hook(Reflect.method(supportApi, "initialize")).intercept(chain -> {
+                    Object res = chain.proceed();
+                    if (wear.stockCamera.wantsWatchAppEnabled()) {
+                        Reflect.field(supportApi, "isSamsungDevice").setBoolean(null, true);
+                        Reflect.field(supportApi, "support").setBoolean(null, true);
+                        Reflect.field(supportApi, "CAMERA_SUPPORT_WATCH_CONTROL").setBoolean(null, true);
+                        Reflect.field(supportApi, "oneUiVersion").setInt(null,
+                            Integer.parseInt(CameraPreviewWire.BLUETOOTH_PHONE_VERSION));
+                    }
+                    return res;
+                });
             });
         });
         installFeature("watch battery widget bridge", () -> WatchBatteryBridge.installPlugin(this, loader, app));

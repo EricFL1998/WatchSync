@@ -185,6 +185,10 @@ class PairingBootReceiver : BroadcastReceiver() {
         if (Intent.ACTION_BOOT_COMPLETED != intent.action) return
         runCatching { BridgeAccess.grant(context) }
         runCatching { PhoneDnd.restoreDeadline(context) }
+        runCatching {
+            val extras = android.os.Bundle().apply { putBoolean("force", true) }
+            SyncProvider.call(context, "routines_sync", null, extras)
+        }
         PairingSetup.scheduleBoot(context)
     }
 }

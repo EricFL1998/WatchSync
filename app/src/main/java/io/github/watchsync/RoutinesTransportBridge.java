@@ -116,8 +116,11 @@ final class RoutinesTransportBridge {
 
     private void syncNow(boolean force) throws Exception {
         boolean allowModes = state.getBoolean(ALLOW_MODES, false);
+        boolean allowSleep = state.getBoolean(ALLOW_SLEEP, false);
+        boolean allowCinema = state.getBoolean(SyncProvider.ALLOW_CINEMA, false);
+        boolean allowAnyMode = allowModes || allowSleep || allowCinema;
         boolean allowRoutines = state.getBoolean(ALLOW_AUTOMATIONS, false);
-        if (!allowModes && !allowRoutines) {
+        if (!allowAnyMode && !allowRoutines) {
             lastModesFingerprint = null;
             lastRoutinesFingerprint = null;
             setStatus(null);
@@ -149,18 +152,19 @@ final class RoutinesTransportBridge {
         boolean pushedAny = false;
         boolean sourceMissing = false;
 
-        if (allowModes) {
+        if (allowAnyMode) {
             String rawModes = Settings.Global.getString(resolver, HyperModesSource.MODES_KEY);
             if (rawModes == null) {
                 sourceMissing = true;
             } else {
                 long now = System.currentTimeMillis();
-                RoutinesTransportCodec.ModeCatalog catalog = RoutinesTransportCodec.encodeModes(rawModes, now);
-                if (force || !Objects.equals(lastModesFingerprint, catalog.fingerprint())) {
+                RoutinesTransportCodec.ModeCatalog catalog = RoutinesTransportCodec.encodeModes(
+                    rawModes, now, allowModes, allowSleep, allowCinema);
+                if (force || !watchConnected || !Objects.equals(lastModesFingerprint, catalog.fingerprint())) {
                     if (putData(PATH_MIRROR_STATE, catalog.mirrorStateGz())
                             && putData(PATH_MODE_ALL, catalog.modesGz())
                             && (catalog.currentStateGz() == null || putData(PATH_MODE_CURRENT, catalog.currentStateGz()))) {
-                        lastModesFingerprint = catalog.fingerprint();
+                        lastModesFingerprint = watchConnected ? catalog.fingerprint() : null;
                         pushedAny = true;
                     } else {
                         setStatus("waiting_watch");
@@ -251,7 +255,7 @@ final class RoutinesTransportBridge {
 
         switch (path) {
             case "/mode/request/refresh-state-all", "/mode/request/refresh-state-current", "/mode/request/current" -> {
-                if (allowModes) scheduleSync(true);
+                if (allowModes || allowSleep || allowCinema) scheduleSync(true);
             }
             case "/mode/request/set-on-phone" -> {
                 if (!allowModes && !allowSleep && !allowCinema) return;

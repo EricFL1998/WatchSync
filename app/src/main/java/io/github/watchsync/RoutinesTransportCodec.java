@@ -35,11 +35,18 @@ final class RoutinesTransportCodec {
     private RoutinesTransportCodec() { }
 
     static ModeCatalog encodeModes(String rawModes, long now) throws JSONException, IOException {
+        return encodeModes(rawModes, now, true, true, true);
+    }
+
+    static ModeCatalog encodeModes(String rawModes, long now, boolean includeAll, boolean includeSleep, boolean includeCinema)
+            throws JSONException, IOException {
         JSONObject config = HyperModesSource.modeConfig(rawModes);
         JSONArray modes = config.getJSONArray("modes");
         String activeId = config.isNull("activeModeId") ? null : config.getString("activeModeId");
         String selectedId = activeId == null && !config.isNull("lastModeId")
             ? config.getString("lastModeId") : activeId;
+        long changedAt = config.optLong("activeModeChangedAt", 0L);
+        long toggleTime = changedAt > 0L ? changedAt : now;
         JSONArray entries = new JSONArray();
         Set<Long> ids = new HashSet<>();
         String firstWatchId = null;
@@ -50,6 +57,7 @@ final class RoutinesTransportCodec {
             String name = mode.optString("name", sourceId);
             boolean sleep = "bedtime".equals(sourceId) && "BEDTIME".equals(mode.optString("type"));
             boolean theater = HyperModesSource.CINEMA_ID.equals(sourceId);
+            if (!includeAll && !((sleep && includeSleep) || (theater && includeCinema))) continue;
             long id = sleep ? SLEEP_MODE_ID : theater ? THEATER_MODE_ID : stableId("mode", sourceId);
             if (!ids.add(id)) throw new JSONException("Duplicate watch mode ID");
             String watchId = Long.toString(id);
@@ -64,13 +72,12 @@ final class RoutinesTransportCodec {
                 .put("watch_actions", new JSONArray())
                 .put("phone_conditions", new JSONArray()));
             if (sourceId.equals(selectedId)) {
-                long changedAt = config.optLong("activeModeChangedAt", 0L);
                 current = new JSONObject()
                     .put("id", watchId)
                     .put("is_running", activeId != null)
                     .put("description", "")
                     .put("timestamp", now)
-                    .put("toggle_time", changedAt);
+                    .put("toggle_time", toggleTime);
             }
         }
         if (current == null && firstWatchId != null) {
@@ -79,13 +86,14 @@ final class RoutinesTransportCodec {
                 .put("is_running", false)
                 .put("description", "")
                 .put("timestamp", now)
-                .put("toggle_time", 0L);
+                .put("toggle_time", changedAt > 0L ? changedAt : 0L);
         }
         JSONObject modeList = new JSONObject().put("modes", entries);
         JSONObject mirror = new JSONObject()
             .put("value_boolean", true)
             .put("hash_id", Long.toString(now));
-        String fingerprint = modeList + "|" + activeId + "|" + selectedId + "|" + config.optLong("activeModeChangedAt", 0L);
+        String fingerprint = modeList + "|" + activeId + "|" + selectedId + "|" + changedAt
+            + "|" + includeAll + "|" + includeSleep + "|" + includeCinema;
         return new ModeCatalog(
             gzip(mirror),
             gzip(modeList),

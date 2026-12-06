@@ -162,6 +162,42 @@ final class WatchBatteryBridge {
         });
     }
 
+    static java.util.List<Object[]> mergeDeviceStatusRows(
+            String[] columns, java.util.List<Object[]> existingRows, String watchName, int level) {
+        java.util.List<Object[]> merged = new java.util.ArrayList<>();
+        int nameCol = -1;
+        int batteryCol = -1;
+        int typeCol = -1;
+        int iconCol = -1;
+        for (int i = 0; i < columns.length; i++) {
+            switch (columns[i]) {
+                case "device_name" -> nameCol = i;
+                case "device_battery" -> batteryCol = i;
+                case "device_type" -> typeCol = i;
+                case "device_icon" -> iconCol = i;
+                default -> { }
+            }
+        }
+        boolean alreadyPresent = false;
+        if (existingRows != null) {
+            for (Object[] row : existingRows) {
+                merged.add(row);
+                if (nameCol >= 0 && nameCol < row.length && watchName.equals(row[nameCol])) {
+                    alreadyPresent = true;
+                }
+            }
+        }
+        if (!alreadyPresent) {
+            Object[] watchRow = new Object[columns.length];
+            if (nameCol >= 0) watchRow[nameCol] = watchName;
+            if (batteryCol >= 0) watchRow[batteryCol] = level;
+            if (typeCol >= 0) watchRow[typeCol] = WATCH_DEVICE_TYPE;
+            if (iconCol >= 0) watchRow[iconCol] = "";
+            merged.add(watchRow);
+        }
+        return merged;
+    }
+
     static void installXiaomiHealth(WatchModule module, Context app, ClassLoader loader)
             throws ReflectiveOperationException {
         Class<?> providerClass = Reflect.type(loader,
@@ -170,7 +206,6 @@ final class WatchBatteryBridge {
                 Uri.class, String[].class, String.class, String[].class, String.class))
             .intercept(chain -> {
                 Cursor stock = (Cursor) chain.proceed();
-                if (stock != null && stock.getCount() > 0) return stock;
                 Uri uri = (Uri) chain.getArg(0);
                 if (uri == null || !"/status".equals(uri.getPath())) return stock;
                 try {
@@ -180,14 +215,33 @@ final class WatchBatteryBridge {
                     int level = battery.getInt("level", -1);
                     long updatedAt = battery.getLong("updated_at", 0L);
                     if (!isFreshBattery(connected, level, updatedAt, System.currentTimeMillis())) return stock;
-                    if (stock != null) stock.close();
-                    MatrixCursor cursor = new MatrixCursor(DEVICE_PROJECTION);
-                    cursor.addRow(new Object[]{
-                        displayName(battery.getString("name")),
-                        level,
-                        WATCH_DEVICE_TYPE,
-                        ""
-                    });
+                    String watchName = displayName(battery.getString("name"));
+                    String[] cols = stock != null && stock.getColumnCount() > 0
+                        ? stock.getColumnNames() : DEVICE_PROJECTION;
+                    java.util.List<Object[]> existing = new java.util.ArrayList<>();
+                    if (stock != null) {
+                        try {
+                            while (stock.moveToNext()) {
+                                Object[] row = new Object[cols.length];
+                                for (int i = 0; i < cols.length; i++) {
+                                    row[i] = switch (stock.getType(i)) {
+                                        case Cursor.FIELD_TYPE_INTEGER -> stock.getInt(i);
+                                        case Cursor.FIELD_TYPE_FLOAT -> stock.getFloat(i);
+                                        case Cursor.FIELD_TYPE_BLOB -> stock.getBlob(i);
+                                        case Cursor.FIELD_TYPE_NULL -> null;
+                                        default -> stock.getString(i);
+                                    };
+                                }
+                                existing.add(row);
+                            }
+                        } finally {
+                            stock.close();
+                        }
+                    }
+                    MatrixCursor cursor = new MatrixCursor(cols);
+                    for (Object[] row : mergeDeviceStatusRows(cols, existing, watchName, level)) {
+                        cursor.addRow(row);
+                    }
                     return cursor;
                 } catch (RuntimeException e) {
                     Log.d("WatchSync", "Watch battery lookup unavailable in Xiaomi Health", e);

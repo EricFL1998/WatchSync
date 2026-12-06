@@ -13,6 +13,8 @@ final class HyperModesSource {
     static final String MODES_KEY = "pixel_routines_full_config";
     static final String ROUTINES_KEY = "hypermodes_automations_config";
     static final String WATCH_MODE_AUTHORITY = PACKAGE + ".provider.watch-modes";
+    static final String SETTINGS_WATCH_SET_MODE_METHOD = PACKAGE + ".WATCH_SET_MODE";
+    static final String SETTINGS_URI = "content://settings";
     static boolean hasBackgroundControl(Context context) {
         var provider = context.getPackageManager().resolveContentProvider(WATCH_MODE_AUTHORITY, 0);
         return provider != null && PACKAGE.equals(provider.packageName);

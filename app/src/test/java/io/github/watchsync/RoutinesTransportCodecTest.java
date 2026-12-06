@@ -149,4 +149,25 @@ public class RoutinesTransportCodecTest {
         assertEquals("cinema", reqCmd.modeId());
         assertTrue(reqCmd.active());
     }
+
+    @Test public void encodesCinemaOnlyCatalogWithNonZeroToggleTimeFallback() throws Exception {
+        String cinemaOnlyNoTimestamp = """
+            {"version":1,"revision":11,"activeModeId":"cinema","lastModeId":"cinema",
+              "modes":[
+                {"id":"bedtime","name":"睡眠","type":"BEDTIME"},
+                {"id":"cinema","name":"影院模式","type":"SCHEDULED"},
+                {"id":"work","name":"工作","type":"SCHEDULED"}
+              ]}
+            """;
+        var catalog = RoutinesTransportCodec.encodeModes(cinemaOnlyNoTimestamp, 300_000L, false, false, true);
+        JSONObject list = new JSONObject(RoutinesTransportCodec.gunzip(catalog.modesGz()));
+        JSONArray modes = list.getJSONArray("modes");
+        assertEquals(1, modes.length());
+        assertEquals("105", modes.getJSONObject(0).getString("id"));
+
+        JSONObject current = new JSONObject(RoutinesTransportCodec.gunzip(catalog.currentStateGz()));
+        assertEquals("105", current.getString("id"));
+        assertTrue(current.getBoolean("is_running"));
+        assertEquals(300_000L, current.getLong("toggle_time"));
+    }
 }

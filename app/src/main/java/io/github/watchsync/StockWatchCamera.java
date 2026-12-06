@@ -19,6 +19,8 @@ import org.json.JSONObject;
 /** Adapter for the stock Watch7 Camera Controller's signed Data Layer protocol. */
 final class StockWatchCamera {
     private static final String OOBE_PATH = "/camera_controller_oobe";
+    static final String WATCH_CAMERA_PACKAGE = "com.samsung.android.watch.cameracontroller";
+    static final String WATCH_APPS_PACKAGES_PATH = "/wcs_extension/internal/packages";
     private static final Set<String> COMMANDS = Set.of("notify-app-version",
         "notify-camera-controller-mirroring-type", "notify-camera-controller-app-launched", "request-camera-start",
         "request-current-states", CameraProbe.SHUTTER, "notify-camera-controller-app-terminated",
@@ -55,6 +57,25 @@ final class StockWatchCamera {
 
     static boolean shouldEnableWatchController(boolean cameraCategoryOn) {
         return cameraCategoryOn;
+    }
+
+    static boolean shouldBlockStockDisable(boolean isSamsungDevice) {
+        return !isSamsungDevice;
+    }
+
+    static String buildWatchAppEnablePayload(String packageName) {
+        try {
+            return new JSONObject()
+                .put("msgId", "app_enable")
+                .put("msgType", 1)
+                .put("data", new JSONObject()
+                    .put("requestEnableStatus", true)
+                    .put("packageName", packageName)
+                    .put("className", ""))
+                .toString();
+        } catch (org.json.JSONException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     boolean wantsWatchAppEnabled() {
@@ -122,7 +143,14 @@ final class StockWatchCamera {
             wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
         if (target == null) return;
         if (session != 0 && !target.equals(node)) stop(true);
+        WatchModule.safely("re-enable watch camera controller package", () ->
+            wear.sendTo(target, WATCH_APPS_PACKAGES_PATH, buildWatchAppEnablePayload(WATCH_CAMERA_PACKAGE)));
         wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+        executor.schedule(() -> WatchModule.safely("re-advertise camera controller version", () -> {
+            if (wantsWatchAppEnabled()) {
+                wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+            }
+        }), 1500, TimeUnit.MILLISECONDS);
         lastAdvertisedNode = target;
         advertisement.edit().putString("node", target).apply();
         wear.status("camera_gate", "bt_enabled");

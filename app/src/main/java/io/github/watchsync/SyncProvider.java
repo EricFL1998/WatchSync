@@ -59,6 +59,7 @@ public final class SyncProvider extends ContentProvider {
 
     @Override public boolean onCreate() {
         context = getContext();
+        try { BridgeAccess.grant(context); } catch (RuntimeException ignored) { }
         state = context.getSharedPreferences("bridge_state", Context.MODE_PRIVATE);
         recordings = new RecordingQueue(context);
         health = new HealthExchange(state, () -> notifyAt(HEALTH_SOURCE_EVENT), () -> notifyAt(HEALTH_TARGET_EVENT));
@@ -94,15 +95,31 @@ public final class SyncProvider extends ContentProvider {
         };
         if (!allowed || !HyperModesSource.isSupported(context)) return;
         try {
+            Bundle request = new Bundle();
+            request.putBoolean("active", active);
+            request.putLong("issued_at", issuedAt);
+            Bundle response = null;
+            try {
+                response = context.getContentResolver().call(
+                    Uri.parse(HyperModesSource.SETTINGS_URI),
+                    HyperModesSource.SETTINGS_WATCH_SET_MODE_METHOD,
+                    modeId,
+                    request
+                );
+            } catch (RuntimeException ignored) { }
+            if (response != null) {
+                if (response.getBoolean("applied")) {
+                    notifyAt(HYPERMODES_EVENT);
+                    routinesBridge.scheduleSync(false);
+                }
+                return;
+            }
             if (!HyperModesSource.hasBackgroundControl(context)) {
                 enqueueLegacyHyperModesMode(modeId, active, issuedAt, source == ModeSource.BEDTIME);
                 return;
             }
-            Bundle request = new Bundle();
-            request.putBoolean("active", active);
-            request.putLong("issued_at", issuedAt);
             Uri endpoint = Uri.parse("content://" + HyperModesSource.WATCH_MODE_AUTHORITY);
-            Bundle response = context.getContentResolver().call(endpoint, "set_mode", modeId, request);
+            response = context.getContentResolver().call(endpoint, "set_mode", modeId, request);
             if (response != null && response.getBoolean("applied")) {
                 notifyAt(HYPERMODES_EVENT);
                 routinesBridge.scheduleSync(false);
@@ -276,7 +293,13 @@ public final class SyncProvider extends ContentProvider {
                 }
                 case "routines_modes_changed" -> {
                     require(plugin);
-                    if (state.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false)) routinesBridge.scheduleSync(false);
+                    boolean anyAllowed = state.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false)
+                        || state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false)
+                        || state.getBoolean(ALLOW_CINEMA, false)
+                        || state.getBoolean(RoutinesTransportBridge.ALLOW_AUTOMATIONS, false);
+                    if (anyAllowed) {
+                        routinesBridge.scheduleSync(extras != null && extras.getBoolean("force", false));
+                    }
                 }
                 case "routines_sync" -> {
                     require(own);

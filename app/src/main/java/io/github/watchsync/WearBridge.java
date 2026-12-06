@@ -63,6 +63,10 @@ final class WearBridge {
     private HyperModesDelivery lastHyperModesDelivery;
     private HyperModesDelivery lastHyperModesCinemaDelivery;
     private volatile String lastHyperModesStatus;
+    private volatile boolean bridgeObserversRegistered;
+    private volatile boolean hyperModesSettingsObserverRegistered;
+    private volatile boolean hyperModesHookObserverRegistered;
+    private volatile boolean cameraObserverRegistered;
     private long lastCameraLaunch;
 
     private record DndState(int filter, int duration, long end) { }
@@ -102,26 +106,53 @@ final class WearBridge {
     }
 
     void start() {
-        try {
-            context.getContentResolver().registerContentObserver(SyncProvider.CLOCK_EVENT, false, ClockBridge.observe(this::refresh));
-            context.getContentResolver().registerContentObserver(SyncProvider.PHONE_EVENT, false, ClockBridge.observe(() -> {
-                stockCamera.refreshAdvertisement();
-                weather.refresh();
-                refresh();
-            }));
-        } catch (RuntimeException e) { Log.w("WatchSync", "Module observer unavailable", e); }
-        WatchModule.safely("HyperModes observer", () -> context.getContentResolver().registerContentObserver(
-            Settings.Global.getUriFor(HyperModesSource.MODES_KEY), false, ClockBridge.observe(() -> {
-                refreshHyperModes();
-                refreshRoutinesModes();
-            })));
-        WatchModule.safely("HyperModes hook observer", () -> context.getContentResolver().registerContentObserver(
-            SyncProvider.HYPERMODES_EVENT, false, ClockBridge.observe(this::refreshHyperModes)));
-        WatchModule.safely("stock Watch7 camera observer", stockCamera::attach);
+        ensureObserversRegistered();
         options.registerOnSharedPreferenceChangeListener(optionListener);
-        refreshRoutinesModes();
+        refreshRoutinesModes(false);
         // New Watch connections may come while neither phone application UI is open.
         worker.scheduleWithFixedDelay(this::reconcileSafely, 1, 40, TimeUnit.SECONDS);
+    }
+
+    private void ensureObserversRegistered() {
+        if (!bridgeObserversRegistered) {
+            try {
+                context.getContentResolver().registerContentObserver(SyncProvider.CLOCK_EVENT, false, ClockBridge.observe(this::refresh));
+                context.getContentResolver().registerContentObserver(SyncProvider.PHONE_EVENT, false, ClockBridge.observe(() -> {
+                    stockCamera.refreshAdvertisement();
+                    weather.refresh();
+                    refresh();
+                }));
+                bridgeObserversRegistered = true;
+            } catch (RuntimeException e) {
+                Log.w("WatchSync", "Module observer unavailable", e);
+            }
+        }
+        if (!hyperModesSettingsObserverRegistered) {
+            WatchModule.safely("HyperModes observer", () -> {
+                context.getContentResolver().registerContentObserver(
+                    Settings.Global.getUriFor(HyperModesSource.MODES_KEY), false, ClockBridge.observe(() -> {
+                        refreshHyperModes();
+                        refreshRoutinesModes(false);
+                    }));
+                hyperModesSettingsObserverRegistered = true;
+            });
+        }
+        if (!hyperModesHookObserverRegistered) {
+            WatchModule.safely("HyperModes hook observer", () -> {
+                context.getContentResolver().registerContentObserver(
+                    SyncProvider.HYPERMODES_EVENT, false, ClockBridge.observe(() -> {
+                        refreshHyperModes();
+                        refreshRoutinesModes(false);
+                    }));
+                hyperModesHookObserverRegistered = true;
+            });
+        }
+        if (!cameraObserverRegistered) {
+            WatchModule.safely("stock Watch7 camera observer", () -> {
+                stockCamera.attach();
+                cameraObserverRegistered = true;
+            });
+        }
     }
 
     void refresh() { worker.execute(this::reconcileSafely); }
@@ -129,7 +160,8 @@ final class WearBridge {
     void onConnectionChanged() {
         hyperModesConnectionVersion.incrementAndGet();
         worker.schedule(() -> {
-            refreshRoutinesModes();
+            ensureObserversRegistered();
+            refreshRoutinesModes(true);
             reconcileSafely();
         }, 2, TimeUnit.SECONDS);
         stockCamera.refreshAfterConnection();
@@ -149,10 +181,12 @@ final class WearBridge {
     }
 
     private void reconcileSafely() {
+        ensureObserversRegistered();
         reportConnection();
         if (!clockStops.isEmpty()) WatchModule.safely("retry native Clock alerts", this::flushClockStops);
         WatchModule.safely("native DND sync", this::sendDnd);
         refreshHyperModes();
+        refreshRoutinesModes(false);
         Bundle state;
         try {
             state = SyncProvider.call(context, "get_clock", null, null);
@@ -517,10 +551,17 @@ final class WearBridge {
         status("modes", "dnd_queued");
     }
 
-    private void refreshRoutinesModes() {
-        if (!on(Config.HYPERMODES_MODES)) return;
-        hyperModesWorker.execute(() -> WatchModule.safely("refresh native modes catalog", () ->
-            SyncProvider.call(context, "routines_modes_changed", null, null)));
+    private void refreshRoutinesModes(boolean force) {
+        if (!on(Config.HYPERMODES_MODES) && !sleepSyncOn() && !on(Config.HYPERMODES_CINEMA)
+                && !on(Config.HYPERMODES_AUTOMATIONS)) return;
+        hyperModesWorker.execute(() -> WatchModule.safely("refresh native modes catalog", () -> {
+            Bundle extras = null;
+            if (force) {
+                extras = new Bundle();
+                extras.putBoolean("force", true);
+            }
+            SyncProvider.call(context, "routines_modes_changed", null, extras);
+        }));
     }
 
     private void refreshHyperModes() {
