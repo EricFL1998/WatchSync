@@ -31,6 +31,47 @@ public class SamsungHealthFeaturesTest {
         assertNull(SamsungHealthFeatures.booleanFeatureOverride("unrelated_feature", true, true));
     }
 
+    @Test public void phoneUnlocksOverridesBooleanAndPhrStringFlagsCorrectly() {
+        assertNull(SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_SENSOR_OCR, false, false, false));
+        assertEquals(Boolean.TRUE, SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_SENSOR_OCR, false, false, true));
+        assertEquals(Boolean.TRUE, SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_IMPORT_FHIR, false, false, true));
+        assertEquals(Boolean.TRUE, SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_SLEEP_DELETE_MENU, false, false, true));
+        assertEquals(Boolean.TRUE, SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_PARTIAL_EXPORT, false, false, true));
+        assertEquals(Boolean.TRUE, SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_CUSTOM_RANGE_EXPORT, false, false, true));
+        // Inverted flag: false disables country restriction so all countries are allowed.
+        assertEquals(Boolean.FALSE, SamsungHealthFeatures.booleanFeatureOverride(
+            SamsungHealthFeatures.KEY_WOMEN_HEALTH_LIMIT_SKIN_TEMP, false, false, true));
+
+        // PHR string overrides: disabled -> null
+        assertNull(SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES, false, false, null));
+        // Enabled without region spoofing -> US
+        assertEquals("US", SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES, true, false, null));
+        assertEquals("US", SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES_CSC, true, false, null));
+        // Enabled with region spoofing to JP or CN -> US
+        assertEquals("US", SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES, true, true, "JP"));
+        assertEquals("US", SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES_CSC, true, true, "CN"));
+        // Preserves native PHR countries when region spoofing already targets KR/IN/US
+        assertNull(SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES, true, true, "KR"));
+        assertNull(SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES_CSC, true, true, "IN"));
+        assertNull(SamsungHealthFeatures.stringFeatureOverride(
+            SamsungHealthFeatures.KEY_PHR_ALL_COUNTRIES, true, true, "US"));
+        assertNull(SamsungHealthFeatures.stringFeatureOverride(
+            "unrelated_string_key", true, false, null));
+    }
+
     @Test public void identifiesWatchDevicesAndExcludesRingsBandsAndBuds() throws Exception {
         JSONObject watch7Cap = new JSONObject()
             .put("category", 40001)

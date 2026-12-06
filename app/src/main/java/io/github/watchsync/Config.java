@@ -62,6 +62,7 @@ final class Config {
     static final String SHEALTH_BRIDGE = "shealth_bridge";
     static final String SHEALTH_WATCH_TRACKERS = "shealth_watch_trackers";
     static final String SHEALTH_QUARTERLY_RECAP = "shealth_quarterly_recap";
+    static final String SHEALTH_PHONE_UNLOCKS = "shealth_phone_unlocks";
     static final String HEALTH_SERVICE_COMPAT = "health_service_compat";
     static final String CAMERA_OPEN = "camera_open";
     static final String CAMERA_PREVIEW = "camera_preview";

@@ -30,6 +30,15 @@ final class SamsungHealthFeatures {
 
     static final String KEY_WATCH8_TRACKERS = "Common_watch8_trackers";
     static final String KEY_ANIMATED_REPORT_ENTRY = "animated_report_show_entry_point";
+    static final String KEY_SENSOR_OCR = "sensor_trackers_enable_ocr";
+    static final String KEY_PHR_IMPORT_FHIR = "phr_import_fhir";
+    static final String KEY_SLEEP_DELETE_MENU = "sleep_enable_delete_menu";
+    static final String KEY_PARTIAL_EXPORT = "partial_export_data";
+    static final String KEY_CUSTOM_RANGE_EXPORT = "custom_range_partial_export_data";
+    static final String KEY_WOMEN_HEALTH_LIMIT_SKIN_TEMP = "women_health_country_list_for_skin_temperature";
+    static final String KEY_PHR_ALL_COUNTRIES = "phr_allow_all_countries";
+    static final String KEY_PHR_ALL_COUNTRIES_CSC = "phr_allow_all_countries_csc";
+    private static final Set<String> NATIVE_PHR_COUNTRIES = Set.of("US", "KR", "IN");
 
     static final String PROP_TRACKER_FEATURE = "tracker_feature";
     static final String KEY_VASCULAR_LOAD = "vascular_load_feature";
@@ -55,7 +64,11 @@ final class SamsungHealthFeatures {
     static void install(WatchModule module, ClassLoader loader, Context context, SharedPreferences prefs) {
         hookFeatureManager(module, loader, prefs);
         hookWatchCapabilities(module, loader, prefs);
-        patchAnimatedReportLanguages(loader, context, prefs);
+        String sourceDir = context != null && context.getApplicationInfo() != null
+            ? context.getApplicationInfo().sourceDir : null;
+        SamsungHealthDexScanner.Targets targets = SamsungHealthDexScanner.scanApk(sourceDir);
+        patchAnimatedReportLanguages(loader, targets, prefs);
+        hookSocialSupportChecks(module, loader, targets, prefs);
     }
 
     static boolean watchTrackersEnabled(SharedPreferences prefs) {
@@ -74,10 +87,43 @@ final class SamsungHealthFeatures {
         }
     }
 
+    static boolean phoneUnlocksEnabled(SharedPreferences prefs) {
+        try {
+            return prefs != null && prefs.getBoolean(Config.SHEALTH_PHONE_UNLOCKS, false);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     static Boolean booleanFeatureOverride(String key, boolean watchTrackers, boolean quarterlyRecap) {
+        return booleanFeatureOverride(key, watchTrackers, quarterlyRecap, false);
+    }
+
+    static Boolean booleanFeatureOverride(String key, boolean watchTrackers, boolean quarterlyRecap,
+                                          boolean phoneUnlocks) {
         if (watchTrackers && KEY_WATCH8_TRACKERS.equals(key)) return Boolean.TRUE;
         if (quarterlyRecap && KEY_ANIMATED_REPORT_ENTRY.equals(key)) return Boolean.TRUE;
+        if (phoneUnlocks) {
+            if (KEY_SENSOR_OCR.equals(key) || KEY_PHR_IMPORT_FHIR.equals(key)
+                    || KEY_SLEEP_DELETE_MENU.equals(key) || KEY_PARTIAL_EXPORT.equals(key)
+                    || KEY_CUSTOM_RANGE_EXPORT.equals(key)) {
+                return Boolean.TRUE;
+            }
+            if (KEY_WOMEN_HEALTH_LIMIT_SKIN_TEMP.equals(key)) {
+                return Boolean.FALSE;
+            }
+        }
         return null;
+    }
+
+    static String stringFeatureOverride(String key, boolean phoneUnlocks,
+                                        boolean regionSpoofEnabled, String selectedCountry) {
+        if (!phoneUnlocks) return null;
+        if (!KEY_PHR_ALL_COUNTRIES.equals(key) && !KEY_PHR_ALL_COUNTRIES_CSC.equals(key)) return null;
+        if (regionSpoofEnabled && selectedCountry != null && NATIVE_PHR_COUNTRIES.contains(selectedCountry)) {
+            return null;
+        }
+        return "US";
     }
 
     static boolean isWatchDevice(int nodeType, String nodeName, JSONObject capability) {
@@ -235,20 +281,44 @@ final class SamsungHealthFeatures {
 
     private static void hookFeatureManager(WatchModule module, ClassLoader loader, SharedPreferences prefs) {
         Class<?> featureManager = SamsungHealthDevMode.loadOrNull(loader, FEATURE_MANAGER);
-        Method getBoolean = featureManager == null ? null
-            : SamsungHealthDevMode.findMethod(featureManager, "getBooleanValue", String.class);
-        if (getBoolean == null) return;
-        module.hook(getBoolean)
-            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-            .intercept(chain -> {
-                Object arg = chain.getArg(0);
-                if (arg instanceof String key) {
-                    Boolean override = booleanFeatureOverride(
-                        key, watchTrackersEnabled(prefs), quarterlyRecapEnabled(prefs));
-                    if (override != null) return override;
-                }
-                return chain.proceed();
-            });
+        if (featureManager == null) return;
+        Method getBoolean = SamsungHealthDevMode.findMethod(featureManager, "getBooleanValue", String.class);
+        if (getBoolean != null) {
+            module.hook(getBoolean)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object arg = chain.getArg(0);
+                    if (arg instanceof String key) {
+                        Boolean override = booleanFeatureOverride(
+                            key, watchTrackersEnabled(prefs), quarterlyRecapEnabled(prefs),
+                            phoneUnlocksEnabled(prefs));
+                        if (override != null) return override;
+                    }
+                    return chain.proceed();
+                });
+        }
+        Method getString = SamsungHealthDevMode.findMethod(featureManager, "getStringValue", String.class);
+        if (getString != null) {
+            module.hook(getString)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object arg = chain.getArg(0);
+                    if (arg instanceof String key) {
+                        boolean regionOn = false;
+                        String country = null;
+                        try {
+                            regionOn = prefs != null && prefs.getBoolean(Config.SHEALTH_REGION, false);
+                            country = regionOn
+                                ? SamsungHealthRegion.Country.from(prefs.getString(Config.SHEALTH_COUNTRY, null)).name()
+                                : null;
+                        } catch (RuntimeException ignored) {
+                        }
+                        String override = stringFeatureOverride(key, phoneUnlocksEnabled(prefs), regionOn, country);
+                        if (override != null) return override;
+                    }
+                    return chain.proceed();
+                });
+        }
     }
 
     private static void hookWatchCapabilities(WatchModule module, ClassLoader loader, SharedPreferences prefs) {
@@ -388,10 +458,8 @@ final class SamsungHealthFeatures {
         }
     }
 
-    private static void patchAnimatedReportLanguages(ClassLoader loader, Context context, SharedPreferences prefs) {
-        String sourceDir = context != null && context.getApplicationInfo() != null
-            ? context.getApplicationInfo().sourceDir : null;
-        SamsungHealthDexScanner.Targets targets = SamsungHealthDexScanner.scanApk(sourceDir);
+    private static void patchAnimatedReportLanguages(ClassLoader loader, SamsungHealthDexScanner.Targets targets,
+                                                     SharedPreferences prefs) {
         for (String owner : targets.animatedReportLanguageOwners) {
             WatchModule.safely("patch AnimatedReport language whitelist on " + owner, () -> {
                 Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, owner);
@@ -412,6 +480,22 @@ final class SamsungHealthFeatures {
                     Log.i(TAG, "SamsungHealthFeatures: wrapped AnimatedReport language list on "
                         + owner + "." + field.getName());
                 }
+            });
+        }
+    }
+
+    private static void hookSocialSupportChecks(WatchModule module, ClassLoader loader,
+                                                SamsungHealthDexScanner.Targets targets, SharedPreferences prefs) {
+        for (SamsungHealthDexScanner.MethodRef ref : targets.socialSupportChecks) {
+            WatchModule.safely("hook Together non-Samsung CN gate " + ref, () -> {
+                Class<?> cls = SamsungHealthDevMode.loadOrNull(loader, ref.className);
+                Method method = cls == null ? null
+                    : SamsungHealthDevMode.findMethod(cls, ref.methodName, Context.class);
+                if (method == null || method.getReturnType() != boolean.class) return;
+                module.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> phoneUnlocksEnabled(prefs) ? Boolean.TRUE : chain.proceed());
+                Log.i(TAG, "SamsungHealthFeatures: hooked Together support check " + ref);
             });
         }
     }

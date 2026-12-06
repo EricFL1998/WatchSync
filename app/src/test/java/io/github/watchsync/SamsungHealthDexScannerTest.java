@@ -62,6 +62,112 @@ public class SamsungHealthDexScannerTest {
         assertEquals(Set.of("io0"), targets.animatedReportLanguageOwners);
     }
 
+    @Test public void discoversSocialSupportCheckFromDexBytecode() {
+        byte[] dex = buildSocialSupportDex();
+        SamsungHealthDexScanner.Collector out = new SamsungHealthDexScanner.Collector();
+        SamsungHealthDexScanner.scanDex(dex, out);
+        SamsungHealthDexScanner.Targets targets = out.build();
+
+        assertEquals(Set.of(new SamsungHealthDexScanner.MethodRef("xn80", "d")),
+            new LinkedHashSet<>(targets.socialSupportChecks));
+    }
+
+    private static byte[] buildSocialSupportDex() {
+        String[] strings = {
+            "Landroid/content/Context;",
+            "Lxn80;",
+            "SHEALTH#VarUtils",
+            "Z",
+            "ZL",
+            "d",
+            "isSocialSupported: Together is not supported.(CN and NON samsung device.)",
+        };
+        // Types sorted by string index: Landroid/content/Context;(0), Lxn80;(1), Z(3)
+        int[] typeStringIdx = { 0, 1, 3 };
+
+        int headerSize = 112;
+        int stringIdsOff = headerSize;
+        int typeIdsOff = stringIdsOff + strings.length * 4;
+        int protoIdsOff = typeIdsOff + typeStringIdx.length * 4;
+        // 0: (Landroid/content/Context;)Z
+        int protoCount = 1;
+        int methodIdsOff = protoIdsOff + protoCount * 12;
+        // 0: xn80.d(Context)Z
+        int methodCount = 1;
+        int classDefsOff = methodIdsOff + methodCount * 8;
+        int dataOff = classDefsOff + 32;
+
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        int[] stringDataOffs = new int[strings.length];
+        for (int i = 0; i < strings.length; i++) {
+            stringDataOffs[i] = dataOff + data.size();
+            byte[] utf8 = strings[i].getBytes(StandardCharsets.UTF_8);
+            data.write(utf8.length);
+            data.write(utf8, 0, utf8.length);
+            data.write(0);
+        }
+        pad4(data, dataOff);
+
+        // type_list for proto 0: 1 param = typeIdx 0 (Context)
+        int typeListOff = dataOff + data.size();
+        writeInt(data, 1);
+        writeShort(data, 0);
+        pad4(data, dataOff);
+
+        // d(Context)Z: const-string v0, 2 ("SHEALTH#VarUtils"); const-string v1, 6 (block msg); return v0
+        int codeOff = dataOff + data.size();
+        writeCodeItem(data, new int[] { 0x001a, 2, 0x011a, 6, 0x000f });
+        pad4(data, dataOff);
+
+        int classDataOff = dataOff + data.size();
+        data.write(0); // static fields
+        data.write(0); // instance fields
+        data.write(1); // direct methods
+        data.write(0); // virtual methods
+        writeUleb128(data, 0); // method 0
+        writeUleb128(data, 0x09); // ACC_PUBLIC | ACC_STATIC
+        writeUleb128(data, codeOff);
+
+        int totalSize = dataOff + data.size();
+        byte[] dex = new byte[totalSize];
+        ByteBuffer buf = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN);
+        buf.put(new byte[] { 'd', 'e', 'x', '\n', '0', '3', '5', 0 });
+        buf.putInt(32, totalSize);
+        buf.putInt(36, headerSize);
+        buf.putInt(40, 0x12345678);
+        buf.putInt(56, strings.length);
+        buf.putInt(60, stringIdsOff);
+        buf.putInt(64, typeStringIdx.length);
+        buf.putInt(68, typeIdsOff);
+        buf.putInt(72, protoCount);
+        buf.putInt(76, protoIdsOff);
+        buf.putInt(88, methodCount);
+        buf.putInt(92, methodIdsOff);
+        buf.putInt(96, 1);
+        buf.putInt(100, classDefsOff);
+
+        for (int i = 0; i < strings.length; i++) buf.putInt(stringIdsOff + i * 4, stringDataOffs[i]);
+        for (int i = 0; i < typeStringIdx.length; i++) buf.putInt(typeIdsOff + i * 4, typeStringIdx[i]);
+
+        // proto 0: (Context)Z -> shorty="ZL"(4), ret=2(Z), params=typeListOff
+        buf.putInt(protoIdsOff, 4);
+        buf.putInt(protoIdsOff + 4, 2);
+        buf.putInt(protoIdsOff + 8, typeListOff);
+
+        // method 0: xn80.d(Context)Z -> class=1(Lxn80;), proto=0, name=5("d")
+        buf.putShort(methodIdsOff, (short) 1);
+        buf.putShort(methodIdsOff + 2, (short) 0);
+        buf.putInt(methodIdsOff + 4, 5);
+
+        // class_def 0: class_idx=1(Lxn80;), class_data_off=classDataOff
+        buf.putInt(classDefsOff, 1);
+        buf.putInt(classDefsOff + 24, classDataOff);
+
+        byte[] payload = data.toByteArray();
+        System.arraycopy(payload, 0, dex, dataOff, payload.length);
+        return dex;
+    }
+
     private static byte[] buildAnimatedReportDex() {
         String[] strings = {
             "L",

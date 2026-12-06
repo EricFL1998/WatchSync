@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.20.0**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.30.0**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -121,6 +121,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 - **健康服务桥接（SH Bridge）**：在三星健康进程内同时放行新版 Health SDK（`SdkPolicyManager`）、旧版 HealthDataStore/PHD SDK（`PhdSdkPolicyManager`）与同意校验（`AbstractUserPermissionManager`），让国行「健康服务 3.x」（`com.samsung.android.swsportplugin`，含微信运动步数同步、欧姆龙蓝牙设备、餐食扫描写入等）在国际版及跨区伪装后的国行版三星健康 7.x 上恢复使用。注意：该开关开启后会一并放行三星健康内走同一 SDK 的第三方合作方应用。
 - **解锁手表高阶追踪器（血管负荷 / 抗氧化指数）**：在手机端为 Galaxy Watch 类设备（排除 Ring/Fit/Buds）补齐 `vascular_load_feature` 与 `antioxidant` 能力校验并放行 `Common_watch8_trackers`，不污染持久化偏好；手表端实际传感器采集仍取决于手表型号与手表侧支持。
 - **解锁 3 个月报告回顾**：放行 `animated_report_show_entry_point` 并动态包装 `AnimatedReport` 语言白名单，在中文界面与任意地区下显示首页「3 个月的报告回顾」入口。
+- **解锁手机端隐藏与受限功能**：解锁无需手表端配合的纯手机端功能，包括血压/血糖相机 OCR 拍照录入（`sensor_trackers_enable_ocr`）、健康记录（PHR）全地区放行与 FHIR 导入（未切美/韩/印区时自动放行至 US PHR）、经期皮温预测全地区放行、国行非三星手机「圈子 / Together」放行、睡眠任意日期删除菜单与近期 7 天/自定义区间数据导出。
 - **健康服务 3.0.01+ 兼容（AI 餐食扫描仪）**：在 LSPosed 作用域中额外勾选原厂签名的国行「健康服务」（`com.samsung.android.swsportplugin`）即可开启。通过跨版本 DEX 特征扫描在启动前绕过 One UI 专属的 `SemFloatingFeature`（`SEC_FLOATING_FEATURE_COMMON_CONFIG_AI_VERSION`）闪退并启用豆果 AI 餐食拍照识图，同时为缺少系统三星账号的非三星手机提供本地登录态回退（不改动原生签名校验）。
 
 适配自 [SHealth Tweak 2.0.0（MIT）](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) 与 [SH Bridge 2.0.0（MIT）](https://github.com/LJLlw/SH-Bridge/tree/e79fd4df1ac410d3ee842c7963a225b546a2623f)，原始许可证已随源码和 APK 附带。

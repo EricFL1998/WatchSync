@@ -238,6 +238,8 @@
     <string name="shealth_watch_trackers_summary">在手机端解锁血管负荷与抗氧化指数（补齐手表能力校验与 Watch8 追踪器开关）。手表端实际测量仍取决于手表硬件与手表侧支持。</string>
     <string name="shealth_quarterly_recap">解锁 3 个月报告回顾</string>
     <string name="shealth_quarterly_recap_summary">解除「3 个月的报告回顾」的韩/英文语言白名单与美/韩地区限制，在中文界面与任意地区下显示首页入口。</string>
+    <string name="shealth_phone_unlocks">解锁手机端隐藏与受限功能</string>
+    <string name="shealth_phone_unlocks_summary">解锁无需手表端配合的纯手机端功能：血压/血糖相机 OCR 拍照录入、健康记录（PHR）全地区放行与 FHIR 导入、经期皮温预测全地区放行、国行非三星手机「圈子」放行、睡眠任意日期删除与自定义区间数据导出。</string>
     <string name="health_service_compat">健康服务 3.0.01+ 兼容（AI 餐食扫描仪）</string>
     <string name="health_service_compat_summary">在非三星手机上绕过国行「健康服务 3.0.01+」启动时的 One UI SemFloatingFeature 闪退，开启豆果 AI 餐食拍照识图，并在缺少系统三星账号时提供本地登录态回退。</string>
     <string name="health_service_compat_build">需要安装三星原厂签名的国行「健康服务」（com.samsung.android.swsportplugin）。</string>

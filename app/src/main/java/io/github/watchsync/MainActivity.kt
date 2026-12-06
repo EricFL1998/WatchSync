@@ -799,6 +799,9 @@ class MainActivity : ComponentActivity() {
                             Feature(preferences, Config.SHEALTH_QUARTERLY_RECAP, getString(R.string.shealth_quarterly_recap),
                                 if (shealthReady) getString(R.string.shealth_quarterly_recap_summary) else shealthUnavailableSummary,
                                 available = shealthReady)
+                            Feature(preferences, Config.SHEALTH_PHONE_UNLOCKS, getString(R.string.shealth_phone_unlocks),
+                                if (shealthReady) getString(R.string.shealth_phone_unlocks_summary) else shealthUnavailableSummary,
+                                available = shealthReady)
                             val healthServiceReady = healthServiceSupported && healthServiceScoped
                             val healthServiceSummary = when {
                                 !healthServiceSupported -> getString(R.string.health_service_compat_build)

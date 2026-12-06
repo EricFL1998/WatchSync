@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.20.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.30.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -145,6 +145,7 @@ On the third tab, select **Phone security → Open Extend Unlock**. Watch Sync o
 - **Health Service bridge (SH Bridge)**: releases both modern Health SDK (`SdkPolicyManager`), legacy HealthDataStore/PHD SDK (`PhdSdkPolicyManager`), and consent (`AbstractUserPermissionManager`) checks so China Health Service 3.x (`com.samsung.android.swsportplugin`, including WeChat Sports sync, Omron BLE devices, and meal scan writes) works reliably on both global and region-spoofed China Samsung Health 7.x. Note that when enabled, this applies to all partner apps using those Health SDK paths.
 - **Unlock Watch8 trackers (Vascular Load & Antioxidant)**: patches watch capability checks (`vascular_load_feature`, `antioxidant`) in memory for Galaxy Watch devices (excluding Ring/Fit/Buds) without polluting persisted preferences, and enables `Common_watch8_trackers`. Actual watch-side sensor collection still depends on watch hardware and firmware.
 - **Unlock 3-month recap**: enables `animated_report_show_entry_point` and wraps the `AnimatedReport` language whitelist via cross-version DEX discovery so the 3-month animated health recap card appears on Home in Chinese and any region.
+- **Unlock phone-side hidden features**: unlocks phone-only features that do not require watch-side cooperation, including BP/glucose camera OCR input (`sensor_trackers_enable_ocr`), Health Records (PHR) and FHIR import across all regions (preserving native US/KR/IN PHR when Region spoofing already targets those countries), cycle skin-temperature prediction in all regions, Together on non-Samsung China builds, sleep delete menu for all dates, and 7-day / custom-range data export.
 - **Health Service 3.0.01+ compat (AI Meal Scanner)**: add the original Samsung-signed China Health Service (`com.samsung.android.swsportplugin`) to the LSPosed module scope to enable. Uses cross-version DEX discovery before `Application.onCreate` to bypass the One UI `SemFloatingFeature` (`SEC_FLOATING_FEATURE_COMMON_CONFIG_AI_VERSION`) startup crash on non-Samsung phones, enable the Douguo AI Meal Scanner, and supply a local Samsung Account fallback when the system Samsung Account provider is absent (without touching native signature verification).
 
 The adaptations use [SHealth Tweak 2.0.0](https://github.com/alt-0191/shealth-tweak/tree/db103d5808e4e2527803b4f42b75a74fb3b01123) and [SH Bridge 2.0.0](https://github.com/LJLlw/SH-Bridge/tree/e79fd4df1ac410d3ee842c7963a225b546a2623f) under the MIT license. The original licenses are bundled with the source and APK.
