@@ -177,6 +177,7 @@ class MainActivity : ComponentActivity() {
         val readSettings = revision
         val alarmsEnabled = preferences?.let { Config.enabled(it, Config.ALARMS, false) } == true
         val sleepSyncEnabled = preferences?.let { Config.sleepSyncEnabled(it) } == true
+        val hyperModesCinemaEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_CINEMA, false) } == true
         val hyperModesModesEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_MODES, false) } == true
         val hyperModesAutomationsEnabled = preferences?.let { Config.enabled(it, Config.HYPERMODES_AUTOMATIONS, false) } == true
         var runtime by remember { mutableStateOf(RuntimeStatus()) }
@@ -191,7 +192,8 @@ class MainActivity : ComponentActivity() {
                 configureScaleExport(preferences, xiaomiHealthReady && samsungHealthDataSupported && samsungHealthScoped)
             }
             while (true) {
-                val hyperModes = if ((sleepSyncEnabled || hyperModesModesEnabled || hyperModesAutomationsEnabled)
+                val hyperModes = if ((sleepSyncEnabled || hyperModesCinemaEnabled
+                        || hyperModesModesEnabled || hyperModesAutomationsEnabled)
                         && hyperModesInstalled) withContext(Dispatchers.IO) {
                     HyperModesSource.read(this@MainActivity, true)
                 } else null

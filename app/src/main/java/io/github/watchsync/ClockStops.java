@@ -18,6 +18,11 @@ final class ClockStops {
             return stamp > 0 && echoedTime == stamp && now >= stamp && now - stamp < 60_000
                 && recipients.contains(peer);
         }
+
+        boolean acceptsAlarmAction(String peer, long now) {
+            return stamp > 0 && now >= stamp && now - stamp < STOP_TTL_MS
+                && recipients.contains(peer);
+        }
     }
     private record Stop(String peer, String path, String payload, long expires) { }
     interface Sender { void send(String peer, String path, String payload) throws Exception; }

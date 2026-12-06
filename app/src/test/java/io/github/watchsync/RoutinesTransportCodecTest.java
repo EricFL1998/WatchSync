@@ -106,9 +106,47 @@ public class RoutinesTransportCodecTest {
         assertTrue(cmd.active());
         assertEquals(205_000L, cmd.issuedAt());
 
-        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("bedtime", false, true));
-        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("work", false, true));
-        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("work", true, false));
-        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("bedtime", false, false));
+        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("bedtime", false, true, false));
+        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("work", false, true, false));
+        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("work", true, false, false));
+        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("bedtime", false, false, false));
+        assertTrue(RoutinesTransportCodec.allowsWatchModeCommand("cinema", false, false, true));
+        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("cinema", false, true, false));
+        assertFalse(RoutinesTransportCodec.allowsWatchModeCommand("work", false, false, true));
+    }
+
+    @Test public void mapsCinemaModeToSamsungTheaterPresetAndRoundTrips() throws Exception {
+        String withCinema = """
+            {"version":1,"revision":10,"activeModeChangedAt":100000,"activeModeId":"cinema","lastModeId":"cinema",
+              "modes":[
+                {"id":"bedtime","name":"睡眠","type":"BEDTIME"},
+                {"id":"cinema","name":"影院模式","type":"CUSTOM"}
+              ]}
+            """;
+        var catalog = RoutinesTransportCodec.encodeModes(withCinema, 200_000L);
+        JSONObject list = new JSONObject(RoutinesTransportCodec.gunzip(catalog.modesGz()));
+        JSONArray modes = list.getJSONArray("modes");
+        assertEquals(2, modes.length());
+        JSONObject cinema = modes.getJSONObject(1);
+        assertEquals("105", cinema.getString("id"));
+        assertEquals(226, cinema.getInt("icon_id"));
+
+        JSONObject current = new JSONObject(RoutinesTransportCodec.gunzip(catalog.currentStateGz()));
+        assertEquals("105", current.getString("id"));
+        assertTrue(current.getBoolean("is_running"));
+
+        byte[] watchOff = RoutinesTransportCodec.gzip(new JSONObject()
+            .put("id", "105").put("is_running", false).put("timestamp", 210_000L));
+        var stateCmd = RoutinesTransportCodec.decodeWatchModeState(watchOff, withCinema, 210_000L);
+        assertNotNull(stateCmd);
+        assertEquals("cinema", stateCmd.modeId());
+        assertFalse(stateCmd.active());
+
+        byte[] watchSetOn = RoutinesTransportCodec.gzip(new JSONObject()
+            .put("mode_id", "105").put("request_time", 211_000L));
+        var reqCmd = RoutinesTransportCodec.decodeWatchModeRequest(watchSetOn, withCinema, 211_000L);
+        assertNotNull(reqCmd);
+        assertEquals("cinema", reqCmd.modeId());
+        assertTrue(reqCmd.active());
     }
 }

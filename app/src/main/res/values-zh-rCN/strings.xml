@@ -128,7 +128,7 @@
     <string name="hypermodes_sleep">睡眠模式</string>
     <string name="hypermodes_sleep_summary">在 HyperModes 和 Galaxy Watch 之间同步睡眠模式。</string>
     <string name="hypermodes_cinema">影院模式</string>
-    <string name="hypermodes_cinema_summary">在 Galaxy Watch 上开启或关闭影院模式时，联动手机 HyperModes 的影院模式。</string>
+    <string name="hypermodes_cinema_summary">在 Galaxy Watch 影院模式与手机 HyperModes 影院模式之间双向同步开关状态。</string>
     <string name="hypermodes_background_update">更新 HyperModes 以支持后台模式控制</string>
     <string name="hypermodes_background_update_summary">当前版本需要在 LSPosed 中为 Watch Sync 勾选 HyperModes 作用域，并让 HyperModes 保持运行，才能从手表控制模式。</string>
     <string name="sleep_fallback_summary">没有可用的 HyperModes 安装，将同步小米时钟的就寝计划。请在手机上编辑计划。</string>

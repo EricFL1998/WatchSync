@@ -27,6 +27,7 @@ final class HyperModesHook {
 
     private static boolean anyHyperModesEnabled(SharedPreferences preferences) {
         return Config.sleepSyncEnabled(preferences)
+            || Config.enabled(preferences, Config.HYPERMODES_CINEMA, false)
             || Config.enabled(preferences, Config.HYPERMODES_MODES, false)
             || Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false);
     }
@@ -62,7 +63,8 @@ final class HyperModesHook {
                         if (!HyperModesSource.freshWatchCommand(command.getLong("issued_at"), System.currentTimeMillis())
                                 || !RoutinesTransportCodec.allowsWatchModeCommand(modeId,
                                 Config.enabled(preferences, Config.HYPERMODES_MODES, false),
-                                Config.sleepSyncEnabled(preferences))) continue;
+                                Config.sleepSyncEnabled(preferences),
+                                Config.enabled(preferences, Config.HYPERMODES_CINEMA, false))) continue;
                         applyModeCommand(context, loader, modeId, command.getBoolean("active"));
                     } else if ("automation".equals(action)) {
                         if (!Config.enabled(preferences, Config.HYPERMODES_AUTOMATIONS, false)) continue;

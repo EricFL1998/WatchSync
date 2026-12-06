@@ -21,6 +21,18 @@ public class StockWatchCompatibilityTest {
             "/w_module_sec_watch_setting/bedtime/turn_on_now", "watch", now, now));
     }
 
+    @Test public void acceptsLiveWatchModeUpdatesWithoutTimestampWhileRejectingReplays() {
+        String theater = "/w_module_sec_watch_setting/advanced/theater_mode/enabled";
+        long now = 1700000000000L;
+        long liveTime = WearBridge.resolveWatchCommandTime("watch", 0L, now, true);
+        assertEquals(now, liveTime);
+        assertEquals("cinema", WearBridge.watchModeId(theater, "watch", liveTime, now));
+
+        assertEquals(0L, WearBridge.resolveWatchCommandTime("watch", 0L, now, false));
+        assertEquals(0L, WearBridge.resolveWatchCommandTime("phone", 0L, now, true));
+        assertEquals(now - 31_000L, WearBridge.resolveWatchCommandTime("watch", now - 31_000L, now, true));
+    }
+
     @Test public void groupsOnlyPhotosWithAUsableBucketAndKeepsNewestCover() {
         var index = new GalleryAlbums.Index();
         index.add("42", "Camera", "/DCIM/Camera/a.jpg", 13, 4);

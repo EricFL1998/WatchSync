@@ -128,7 +128,7 @@
     <string name="hypermodes_sleep">Sleep mode</string>
     <string name="hypermodes_sleep_summary">Sync sleep mode between HyperModes and your Galaxy Watch.</string>
     <string name="hypermodes_cinema">Theater mode</string>
-    <string name="hypermodes_cinema_summary">Turning on or off Theater mode on your Galaxy Watch turns on or off Cinema mode in HyperModes.</string>
+    <string name="hypermodes_cinema_summary">Syncs Theater mode on your Galaxy Watch with Cinema mode in HyperModes in both directions.</string>
     <string name="hypermodes_background_update">Update HyperModes for background mode control</string>
     <string name="hypermodes_background_update_summary">With this version, keep HyperModes running and enable its Watch Sync scope in LSPosed to control modes from your watch.</string>
     <string name="sleep_fallback_summary">No supported HyperModes installation. Send Xiaomi Clock’s bedtime schedule to the watch. Edit it on the phone.</string>

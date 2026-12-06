@@ -358,10 +358,22 @@ public final class WatchModule extends XposedModule {
         safely("watch modes hook", () -> {
             Class<?> listener = Reflect.type(loader,
                 "com.samsung.android.companionservice.settings.SettingsWearableListenerService");
+            ThreadLocal<Boolean> liveSettingsDataChanged = ThreadLocal.withInitial(() -> Boolean.FALSE);
+            hook(Reflect.method(listener, "onDataChanged", Reflect.type(loader, WearBridge.GMS + "q")))
+                .intercept(chain -> {
+                    Boolean previous = liveSettingsDataChanged.get();
+                    liveSettingsDataChanged.set(Boolean.TRUE);
+                    try {
+                        return chain.proceed();
+                    } finally {
+                        liveSettingsDataChanged.set(previous);
+                    }
+                });
             hook(Reflect.method(listener, "processDataItem", Reflect.type(loader, WearBridge.GMS + "r")))
                 .intercept(chain -> {
                     Object result = chain.proceed();
-                    safely("read watch mode", () -> wear.onHyperModesWatchItem(chain.getArg(0)));
+                    boolean live = Boolean.TRUE.equals(liveSettingsDataChanged.get());
+                    safely("read watch mode", () -> wear.onHyperModesWatchItem(chain.getArg(0), live));
                     return result;
                 });
         });

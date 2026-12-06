@@ -30,6 +30,7 @@ final class WearBridge {
     private static final String THEATER_STATE_PATH = "/w_module_sec_watch_setting/advanced/theater_mode/enabled";
     private static final String BEDTIME_SYNC_PATH = "/w_module_sec_watch_setting/bedtime/sync_bedtime_mode";
     private static final String HYPERMODES_BEDTIME_OWNER = "hypermodes_bedtime_owner";
+    private static final String HYPERMODES_CINEMA_OWNER = "hypermodes_cinema_owner";
     private static final String ALARM_ITEM = "/c_alarm/item/";
     private static final String CLOCK_INFO = "/c_alarm/clockpackage_info";
     static final String ALARM_CAPABILITY = "/w_alarm/capability";
@@ -60,6 +61,7 @@ final class WearBridge {
     private String lastCities;
     private String lastSleepSchedule;
     private HyperModesDelivery lastHyperModesDelivery;
+    private HyperModesDelivery lastHyperModesCinemaDelivery;
     private volatile String lastHyperModesStatus;
     private long lastCameraLaunch;
 
@@ -163,13 +165,14 @@ final class WearBridge {
         WatchModule.safely("native sleep schedule", () -> pushSleepSchedule(state));
         if (Config.info(context, Config.SAMSUNG_CLOCK) != null) return;
         boolean alarmSync = on(Config.ALARMS);
+        boolean wakeSync = on(Config.BEDTIME);
         try {
-            reconcileAlarmRecords(state, alarmSync, on(Config.BEDTIME));
+            reconcileAlarmRecords(state, alarmSync, wakeSync);
         } catch (Exception e) {
             Log.w("WatchSync", "Native alarm transport unavailable", e);
             status("watch", "transport_failed");
         }
-        WatchModule.safely("native alarm alerts", () -> forwardRing(state, alarmSync));
+        WatchModule.safely("native alarm alerts", () -> forwardRing(state, alarmSync, wakeSync));
         WatchModule.safely("native timer alerts", () -> forwardTimer(state));
         WatchModule.safely("native world clock", () -> pushWorldClock(state));
     }
@@ -217,7 +220,7 @@ final class WearBridge {
                 int id = entry.getKey();
                 String row = entry.getValue().toString();
                 if (!row.equals(sentRows.get(id))) {
-                    String payload = alarmJson(entry.getValue()).toString();
+                    String payload = alarmJson(entry.getValue(), false).toString();
                     var item = dataItem(ALARM_ITEM + id);
                     putString(item, "alarmItem", payload);
                     // Journal before sending. If put succeeds and the process dies, cleanup can retry.
@@ -247,15 +250,21 @@ final class WearBridge {
         }
     }
 
-    private static JSONObject alarmJson(JSONObject row) throws Exception {
+    static JSONObject alarmJson(JSONObject row, boolean ringing) throws Exception {
         int time = row.getInt("hour") * 100 + row.getInt("minute");
         long alert = row.getLong("alert");
+        int snoozeMinutes = row.optInt("snooze_minutes", 10);
+        if (snoozeMinutes < 1 || snoozeMinutes > 60) snoozeMinutes = 10;
         return new JSONObject().put("id", row.getInt("id")).put("alarmName", row.getString("label"))
             .put("alarmTime", time).put("bedAlarmTime", -1).put("active", row.getBoolean("enabled") ? 1 : 0)
-            .put("snz", 1).put("alertTime", alert).put("snzDuration", 5)
-            .put("snzRepeat", 3).put("snzCount", 0).put("alarmSoundType", 2)
+            .put("snz", 1).put("alertTime", alert).put("snzDuration", 1000 + snoozeMinutes)
+            .put("snzRepeat", 3).put("snzCount", ringing ? 1 : 0).put("alarmSoundType", 2)
             .put("dailyBr", 0).put("rep", AlarmMapping.samsungRepeat(row.getInt("days")))
             .put("order", 0).put("currentTime", System.currentTimeMillis()).put("group_id", 0);
+    }
+
+    static boolean ownsRingingAlarm(int id, boolean alarms, boolean wake) {
+        return (wake && id == WAKE_ID) || (alarms && AlarmIdentity.owns(id));
     }
 
     boolean shouldAdvertise() {
@@ -290,9 +299,9 @@ final class WearBridge {
         ledger.edit().putStringSet("published", ids).putBoolean("advertised", advertised).commit();
     }
 
-    private void forwardRing(Bundle state, boolean alarms) throws Exception {
+    private void forwardRing(Bundle state, boolean alarms, boolean wake) throws Exception {
         long stamp = state.getLong("ring_time");
-        if (!alarms || !on(Config.RING)) {
+        if ((!alarms && !wake) || !on(Config.RING)) {
             stopAlarmAlert();
             return;
         }
@@ -311,22 +320,31 @@ final class WearBridge {
         if (current != null && session > current.session()) stopAlarmAlert();
         long issued = event.optLong("issued", stamp);
         if (!recent(issued, NotificationPolicy.CLOCK_ALERT_MAX_AGE_MS)) return;
+        if (!ownsRingingAlarm(id, alarms, wake)) return;
         JSONObject row = event.optJSONObject("row");
-        String alarm = row != null ? alarmJson(row).toString() : sentPayloads.get(id);
-        if (alarm == null || !AlarmIdentity.owns(id)) return;
+        JSONObject alarmPayload;
+        if (row != null) {
+            alarmPayload = alarmJson(row, true);
+        } else {
+            String saved = sentPayloads.get(id);
+            if (saved == null) return;
+            alarmPayload = new JSONObject(saved).put("snzCount", 1);
+        }
+        NotificationPolicy.ClockAlert alert = id == WAKE_ID
+            ? NotificationPolicy.ClockAlert.WAKE : NotificationPolicy.ClockAlert.RING;
         flushClockStops();
         Set<String> connected = nodes();
         Set<String> capable = capabilityNodes(ALARM_CAPABILITY);
         for (String node : connected) {
             if (!shouldForwardClockAlert(clockStops.pending(node, ALARM_STOP), capable.contains(node))) continue;
             boolean wearing = watchWearingState("alarm.model.AlarmNotificationSettings", node);
-            String payload = new JSONObject().put("alarmItem", new JSONObject(alarm))
+            String payload = new JSONObject().put("alarmItem", alarmPayload)
                 .put("wearingState", wearing).toString();
             if (clockStops.recordRecipient(ALARM_STOP, session, issued, id, node)) {
                 WatchModule.safely("send native alarm alert", () -> {
                     sendTo(node, "/c_alarm/started", payload);
                     if (wearing && connected.size() == 1) {
-                        markClockAlertSubmitted(NotificationPolicy.ClockAlert.RING, event, session);
+                        markClockAlertSubmitted(alert, event, session);
                     }
                 });
             }
@@ -501,7 +519,8 @@ final class WearBridge {
     }
 
     private void refreshHyperModes() {
-        if (sleepSyncOn() || lastHyperModesStatus != null || ledger.contains(HYPERMODES_BEDTIME_OWNER)) {
+        if (sleepSyncOn() || on(Config.HYPERMODES_CINEMA) || lastHyperModesStatus != null
+                || ledger.contains(HYPERMODES_BEDTIME_OWNER) || ledger.contains(HYPERMODES_CINEMA_OWNER)) {
             if (!hyperModesRefreshQueued.compareAndSet(false, true)) return;
             hyperModesWorker.execute(() -> {
                 hyperModesRefreshQueued.set(false);
@@ -517,6 +536,62 @@ final class WearBridge {
             setHyperModesStatus("waiting_watch");
             Log.d("WatchSync", "HyperModes bedtime transport unavailable", error);
         }
+        try {
+            syncHyperModesCinema();
+        } catch (Exception | LinkageError error) {
+            Log.d("WatchSync", "HyperModes cinema transport unavailable", error);
+        }
+    }
+
+    private void clearHyperModesCinemaState() {
+        lastHyperModesCinemaDelivery = null;
+        if (ledger.contains(HYPERMODES_CINEMA_OWNER)) {
+            ledger.edit().remove(HYPERMODES_CINEMA_OWNER).apply();
+        }
+    }
+
+    private void syncHyperModesCinema() throws Exception {
+        if (!on(Config.HYPERMODES_CINEMA)) {
+            clearHyperModesCinemaState();
+            return;
+        }
+        Bundle source = SyncProvider.call(context, "hypermodes_bedtime", null, null);
+        if (source == null || !source.getBoolean("installed", false) || !source.containsKey("cinema_active")) {
+            lastHyperModesCinemaDelivery = null;
+            return;
+        }
+        Set<String> connected = nodes();
+        if (connected.size() != 1) {
+            lastHyperModesCinemaDelivery = null;
+            return;
+        }
+        String node = connected.iterator().next();
+        boolean active = source.getBoolean("cinema_active");
+        long changedAt = source.getLong("changed_at", 0L);
+        HyperModesDelivery next = new HyperModesDelivery(node, active, changedAt, hyperModesConnectionVersion.get());
+        if (next.equals(lastHyperModesCinemaDelivery)) return;
+        if (!active && !node.equals(ledger.getString(HYPERMODES_CINEMA_OWNER, null))) {
+            lastHyperModesCinemaDelivery = next;
+            return;
+        }
+        Uri uri = new Uri.Builder().scheme("wear").authority(node).path(THEATER_STATE_PATH).build();
+        Object existing = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class}, uri));
+        if (existing == null || !uri.equals(Reflect.invoke(existing, "getUri", NONE))) return;
+        Class<?> wrappedType = type(GMS + "v");
+        Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
+        Object map = Reflect.get(wrapped, "b");
+        boolean unchanged = active == (Boolean) Reflect.invoke(map, "d",
+            new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
+        if (!unchanged && on(Config.HYPERMODES_CINEMA)) {
+            Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+            putBoolean(update, "booleanIsChecked", active);
+            putString(update, "from", "phone");
+            putLong(update, "time", System.currentTimeMillis());
+            put(update);
+            if (active) ledger.edit().putString(HYPERMODES_CINEMA_OWNER, node).apply();
+        }
+        if (!active) ledger.edit().remove(HYPERMODES_CINEMA_OWNER).apply();
+        lastHyperModesCinemaDelivery = next;
     }
 
     private void clearHyperModesBedtimeState() {
@@ -607,6 +682,11 @@ final class WearBridge {
         if (status("hypermodes", value == null ? "" : value)) lastHyperModesStatus = value;
     }
 
+    static long resolveWatchCommandTime(String source, long issuedAt, long now, boolean live) {
+        if (issuedAt > 0L) return issuedAt;
+        return live && "watch".equals(source) ? now : 0L;
+    }
+
     static String watchModeId(String path, String source, long issuedAt, long now) {
         if (!"watch".equals(source) || !HyperModesSource.freshWatchCommand(issuedAt, now)) return null;
         if (BEDTIME_STATE_PATH.equals(path)) return "bedtime";
@@ -614,7 +694,7 @@ final class WearBridge {
         return null;
     }
 
-    void onHyperModesWatchItem(Object item) throws Exception {
+    void onHyperModesWatchItem(Object item, boolean live) throws Exception {
         Uri uri = (Uri) Reflect.invoke(item, "getUri", NONE);
         if (uri == null || !"wear".equals(uri.getScheme()) || uri.getHost() == null) return;
         String path = uri.getPath();
@@ -623,8 +703,10 @@ final class WearBridge {
         Object wrapped = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
         Object map = Reflect.get(wrapped, "b");
         String source = (String) Reflect.invoke(map, "l", new Class<?>[]{String.class}, "from");
-        long issuedAt = (Long) Reflect.invoke(map, "k", new Class<?>[]{String.class, long.class}, "time", 0L);
-        String mode = watchModeId(path, source, issuedAt, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        long issuedAt = resolveWatchCommandTime(source,
+            (Long) Reflect.invoke(map, "k", new Class<?>[]{String.class, long.class}, "time", 0L), now, live);
+        String mode = watchModeId(path, source, issuedAt, now);
         if (mode == null) return;
         Class<?>[] booleanValue = {String.class, boolean.class};
         boolean active = (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", false);
@@ -632,10 +714,9 @@ final class WearBridge {
         String node = uri.getHost();
         hyperModesWorker.execute(() -> WatchModule.safely("receive watch mode", () -> {
             if (!(theater ? on(Config.HYPERMODES_CINEMA) : sleepSyncOn()) || !nodes().equals(Set.of(node))) return;
-            if (!theater) {
-                if (active) ledger.edit().putString(HYPERMODES_BEDTIME_OWNER, node).apply();
-                else ledger.edit().remove(HYPERMODES_BEDTIME_OWNER).apply();
-            }
+            String ownerKey = theater ? HYPERMODES_CINEMA_OWNER : HYPERMODES_BEDTIME_OWNER;
+            if (active) ledger.edit().putString(ownerKey, node).apply();
+            else ledger.edit().remove(ownerKey).apply();
             Bundle request = new Bundle();
             request.putLong("issued_at", issuedAt);
             request.putBoolean("active", active);
@@ -645,8 +726,12 @@ final class WearBridge {
 
     boolean handleMessage(Object message, boolean timer) throws Exception {
         String path = (String) Reflect.invoke(message, "getPath", NONE);
+        boolean alarmAlertAction = !timer && ("/w_alarm/snooze".equals(path) || "/w_alarm/dismiss".equals(path));
         if (path == null || (timer ? !path.startsWith("/w_timer/") || !on(Config.TIMERS)
-                : !path.startsWith("/w_alarm/") || !on(Config.ALARMS))) return false;
+                : !path.startsWith("/w_alarm/")
+                    || !(alarmAlertAction ? (on(Config.RING) && (on(Config.ALARMS) || on(Config.BEDTIME))) : on(Config.ALARMS)))) {
+            return false;
+        }
         if (Config.info(context, Config.SAMSUNG_CLOCK) != null) return false;
         String node = (String) Reflect.invoke(message, "getSourceNodeId", NONE);
         byte[] bytes = (byte[]) Reflect.invoke(message, "getData", NONE);
@@ -667,8 +752,8 @@ final class WearBridge {
                 command.put("op", "delete").put("id", id);
             }
             case "/w_alarm/snooze", "/w_alarm/dismiss" -> {
-                // The stock Watch Alarm sends only "Stop alarm". It cannot identify the ringing alarm.
-                return on(Config.RING) && "Stop alarm".equals(data);
+                if (!"Stop alarm".equals(data)) return false;
+                command.put("op", path.endsWith("snooze") ? "alarm_snooze" : "alarm_dismiss");
             }
             case "/w_timer/dismiss", "/w_timer/restart" -> {
                 long echoedTime;
@@ -682,13 +767,22 @@ final class WearBridge {
         }
         worker.execute(() -> {
             try {
-                if (timer ? !on(Config.TIMERS) : !on(Config.ALARMS)) return;
-                if (command.has("id") && !sentPayloads.containsKey(command.getInt("id"))) return;
                 if (timer) {
+                    if (!on(Config.TIMERS)) return;
                     ClockStops.Delivery delivery = clockStops.delivery(TIMER_STOP);
                     if (delivery == null || !delivery.acceptsTimerAction(node, command.getLong("time"),
                             System.currentTimeMillis())) return;
                     command.put("session", delivery.session());
+                } else if (alarmAlertAction) {
+                    if (!on(Config.RING)) return;
+                    ClockStops.Delivery delivery = clockStops.delivery(ALARM_STOP);
+                    if (delivery == null || !delivery.acceptsAlarmAction(node, System.currentTimeMillis())) return;
+                    int id = delivery.alarmId();
+                    if (!ownsRingingAlarm(id, on(Config.ALARMS), on(Config.BEDTIME))) return;
+                    command.put("id", id).put("session", delivery.session());
+                } else {
+                    if (!on(Config.ALARMS)) return;
+                    if (command.has("id") && !sentPayloads.containsKey(command.getInt("id"))) return;
                 }
                 if (!nodes().contains(node) || !capabilityNodes(timer ? TIMER_CAPABILITY : ALARM_CAPABILITY).contains(node)) return;
                 if (SyncProvider.call(context, "queue", null,

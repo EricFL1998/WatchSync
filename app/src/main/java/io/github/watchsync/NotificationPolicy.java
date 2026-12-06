@@ -11,15 +11,21 @@ final class NotificationPolicy {
     private static final long CLOCK_MIRROR_RECEIPT_TTL_MS = 10 * 60_000L;
 
     enum ClockAlert {
-        RING("ring"),
-        TIMER("timer");
+        RING("ring", "ring"),
+        WAKE("wake", "ring"),
+        TIMER("timer", "timer");
 
         final String key;
+        final String eventKey;
 
-        ClockAlert(String key) { this.key = key; }
+        ClockAlert(String key, String eventKey) {
+            this.key = key;
+            this.eventKey = eventKey;
+        }
 
         static ClockAlert fromKey(String key) {
             if (RING.key.equals(key)) return RING;
+            if (WAKE.key.equals(key)) return WAKE;
             if (TIMER.key.equals(key)) return TIMER;
             return null;
         }
@@ -48,6 +54,7 @@ final class NotificationPolicy {
         if ((flags & Notification.FLAG_FOREGROUND_SERVICE) == 0
                 || (!fullScreen && (flags & Notification.FLAG_INSISTENT) == 0)) return null;
         if (notificationId == -2 && XIAOMI_TIMER_CHANNEL.equals(channel)) return ClockAlert.TIMER;
+        if (notificationId == Integer.MIN_VALUE && XIAOMI_ALARM_CHANNEL.equals(channel)) return ClockAlert.WAKE;
         if (notificationId >= 0 && XIAOMI_ALARM_CHANNEL.equals(channel)) return ClockAlert.RING;
         return null;
     }
@@ -74,6 +81,7 @@ final class NotificationPolicy {
         if (Config.CLOCK.equals(pkg) && clockAlert != null) {
             return switch (clockAlert) {
                 case RING -> Config.enabled(prefs, Config.ALARMS, false) && Config.enabled(prefs, Config.RING, false);
+                case WAKE -> Config.enabled(prefs, Config.BEDTIME, false) && Config.enabled(prefs, Config.RING, false);
                 case TIMER -> Config.enabled(prefs, Config.TIMERS, false);
             };
         }

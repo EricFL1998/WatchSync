@@ -56,10 +56,20 @@ public class HyperModesSnapshotTest {
     @Test public void ignoresTheActiveStateOfOtherModes() {
         var snapshot = HyperModesSource.parse("""
             {"activeModeId":"drive","modes":[{"id":"bedtime","type":"BEDTIME"},
-              {"id":"drive","type":"DYNAMIC_TRIGGER"}]}
+              {"id":"drive","type":"DYNAMIC_TRIGGER"},{"id":"cinema","type":"CUSTOM"}]}
             """, null);
         assertFalse(snapshot.bedtimeActive());
+        assertFalse(snapshot.cinemaActive());
         assertEquals(0, snapshot.enabledRoutines());
+    }
+
+    @Test public void readsRunningCinemaModeIndependentlyOfBedtime() {
+        var snapshot = HyperModesSource.parse("""
+            {"activeModeId":"cinema","modes":[{"id":"bedtime","type":"BEDTIME"},
+              {"id":"cinema","type":"CUSTOM"}]}
+            """, null);
+        assertFalse(snapshot.bedtimeActive());
+        assertTrue(snapshot.cinemaActive());
     }
 
     @Test public void invalidOrMissingModesAreUnavailableRatherThanInactive() {

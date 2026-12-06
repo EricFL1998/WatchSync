@@ -42,6 +42,7 @@ public final class SyncProvider extends ContentProvider {
     private final java.util.concurrent.ExecutorService hyperModesWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Bundle hyperModesBedtimeCommand;
     private long lastHyperModesCommandAt;
+    private long lastHyperModesCinemaCommandAt;
     static final String ALLOW_CINEMA = "allow_hypermodes_cinema";
     private long nextCommandId = 0;
     private final CameraShutterSlot cameraShutter = new CameraShutterSlot();
@@ -88,12 +89,13 @@ public final class SyncProvider extends ContentProvider {
             case BEDTIME -> state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false);
             case ROUTINES -> RoutinesTransportCodec.allowsWatchModeCommand(modeId,
                 state.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false),
-                state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false));
+                state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false),
+                state.getBoolean(ALLOW_CINEMA, false));
         };
         if (!allowed || !HyperModesSource.isSupported(context)) return;
         try {
             if (!HyperModesSource.hasBackgroundControl(context)) {
-                if (source != ModeSource.CINEMA) enqueueLegacyHyperModesMode(modeId, active, issuedAt, source == ModeSource.BEDTIME);
+                enqueueLegacyHyperModesMode(modeId, active, issuedAt, source == ModeSource.BEDTIME);
                 return;
             }
             Bundle request = new Bundle();
@@ -217,6 +219,7 @@ public final class SyncProvider extends ContentProvider {
                     var snapshot = HyperModesSource.read(context, false);
                     if (snapshot == null) return result;
                     result.putBoolean("active", snapshot.bedtimeActive());
+                    result.putBoolean("cinema_active", snapshot.cinemaActive());
                     result.putLong("changed_at", snapshot.changedAt());
                     return result;
                 }
@@ -242,7 +245,9 @@ public final class SyncProvider extends ContentProvider {
                     if (!state.getBoolean(ALLOW_CINEMA, false) || extras == null
                             || !(extras.get("active") instanceof Boolean active)) return Bundle.EMPTY;
                     long time = extras.getLong("issued_at");
-                    if (!HyperModesSource.freshWatchCommand(time, System.currentTimeMillis())) return Bundle.EMPTY;
+                    if (time <= lastHyperModesCinemaCommandAt
+                            || !HyperModesSource.freshWatchCommand(time, System.currentTimeMillis())) return Bundle.EMPTY;
+                    lastHyperModesCinemaCommandAt = time;
                     hyperModesWorker.execute(() -> dispatchHyperModesMode("cinema", active, time, ModeSource.CINEMA));
                 }
                 case "hypermodes_take_bedtime" -> {
@@ -479,7 +484,7 @@ public final class SyncProvider extends ContentProvider {
     }
 
     private void rememberClockReceipt(NotificationPolicy.ClockAlert alert, long session) {
-        String current = state.getString(alert.key, null);
+        String current = state.getString(alert.eventKey, null);
         if (current == null) return;
         try {
             JSONObject event = new JSONObject(current);

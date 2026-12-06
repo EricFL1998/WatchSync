@@ -45,4 +45,12 @@ public class ClockStopsTest {
         assertFalse(delivery.acceptsTimerAction("watch", 200L, 60_200L));
         assertTrue(delivery.acceptsTimerAction("watch", 200L, 300L));
     }
+
+    @Test public void alarmActionRequiresTheActiveRecipientWithinAlertWindow() {
+        var delivery = new ClockStops.Delivery(12L, 200L, WearBridge.WAKE_ID, Set.of("watch"));
+        assertFalse(delivery.acceptsAlarmAction("another watch", 300L));
+        assertFalse(delivery.acceptsAlarmAction("watch", 199L));
+        assertFalse(delivery.acceptsAlarmAction("watch", 600_200L));
+        assertTrue(delivery.acceptsAlarmAction("watch", 300L));
+    }
 }

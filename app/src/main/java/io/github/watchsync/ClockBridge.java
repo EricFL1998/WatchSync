@@ -42,6 +42,7 @@ final class ClockBridge {
     private int ringingId = -1;
     private int ringingWatchId = -1;
     private long ringingSession;
+    private Object ringingAlarm;
     private Object ringingTimer;
     private long finishedDuration;
     private long finishedAt;
@@ -79,7 +80,8 @@ final class ClockBridge {
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener);
         worker.scheduleWithFixedDelay(() -> {
             flushEvents();
-            if (Config.enabled(prefs, Config.ALARMS, false) || Config.enabled(prefs, Config.TIMERS, false)) {
+            if (Config.enabled(prefs, Config.ALARMS, false) || Config.enabled(prefs, Config.BEDTIME, false)
+                    || Config.enabled(prefs, Config.TIMERS, false)) {
                 processCommands();
             }
         }, 5, 5, TimeUnit.SECONDS);
@@ -176,7 +178,7 @@ final class ClockBridge {
                 Object alarm = constructor.newInstance(cursor);
                 Long alert = (Long) next.invoke(null, context, alarm);
                 result.put(alarmRow(watchId, cursor.getInt(1), cursor.getInt(2), cursor.getInt(3),
-                    cursor.getInt(5) == 1, cursor.getString(7), alert));
+                    cursor.getInt(5) == 1, cursor.getString(7), alert, readSnoozeMinutes()));
             }
         }
         return result;
@@ -189,10 +191,20 @@ final class ClockBridge {
         return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(contents));
     }
 
+    private int readSnoozeMinutes() {
+        try {
+            Class<?> util = Reflect.type(loader, CLOCK_ROOT + "util.Util");
+            int minutes = (Integer) Reflect.method(util, "getSnoozeMinutes", Context.class).invoke(null, context);
+            if (minutes >= 1 && minutes <= 60) return minutes;
+        } catch (Exception ignored) { }
+        return 10;
+    }
+
     private static JSONObject alarmRow(int id, int hour, int minute, int days, boolean enabled, String label,
-                                       long alert) throws Exception {
+                                       long alert, int snoozeMinutes) throws Exception {
         return new JSONObject().put("id", id).put("hour", hour).put("minute", minute).put("days", days)
-            .put("enabled", enabled).put("label", truncate(label)).put("alert", alert);
+            .put("enabled", enabled).put("label", truncate(label)).put("alert", alert)
+            .put("snooze_minutes", snoozeMinutes);
     }
 
     private JSONArray wakeSnapshot() throws Exception {
@@ -208,10 +220,9 @@ final class ClockBridge {
         if (repeat < 0 || repeat > 127) return result;
         long next = (Long) Reflect.method(Reflect.type(loader, CLOCK_ROOT + "util.AlarmHelper"),
             "calculateAlarmTime", Context.class, wake.getClass()).invoke(null, context, wake);
-        result.put(new JSONObject().put("id", WearBridge.WAKE_ID)
-            .put("hour", Reflect.get(wake, "hour")).put("minute", Reflect.get(wake, "minutes"))
-            .put("days", repeat).put("enabled", Reflect.get(wake, "enabled"))
-            .put("label", wakeLabel((String) Reflect.get(wake, "label"))).put("alert", next));
+        result.put(alarmRow(WearBridge.WAKE_ID, (Integer) Reflect.get(wake, "hour"),
+            (Integer) Reflect.get(wake, "minutes"), repeat, Boolean.TRUE.equals(Reflect.get(wake, "enabled")),
+            wakeLabel((String) Reflect.get(wake, "label")), next, readSnoozeMinutes()));
         return result;
     }
 
@@ -239,22 +250,35 @@ final class ClockBridge {
                     return;
                 }
                 endTimer();
-                if (!Config.enabled(prefs, Config.RING, false) || !Config.enabled(prefs, Config.ALARMS, false)
-                        || id < 0 || (Integer) Reflect.get(alarm, "type") != 0) return;
-                int watchId = alarmIdentity.currentId(id);
-                if (watchId < 0) return;
+                boolean wake = id == Integer.MIN_VALUE;
+                if (!Config.enabled(prefs, Config.RING, false)
+                        || (Integer) Reflect.get(alarm, "type") != 0) return;
+                int watchId;
+                if (wake) {
+                    if (!Config.enabled(prefs, Config.BEDTIME, false)) return;
+                    watchId = WearBridge.WAKE_ID;
+                } else {
+                    if (!Config.enabled(prefs, Config.ALARMS, false) || id < 0) return;
+                    watchId = alarmIdentity.currentId(id);
+                    if (watchId < 0) return;
+                }
                 Object daysOfWeek = Reflect.get(alarm, "daysOfWeek");
                 int days = (Integer) Reflect.invoke(daysOfWeek, "get", new Class<?>[0]);
-                if (days < 0 || days > 127 || (Long) Reflect.get(alarm, "skipTime") != 0L) return;
+                if (days < 0 || days > 127 || (!wake && (Long) Reflect.get(alarm, "skipTime") != 0L)) return;
                 endAlarm();
                 ringingId = id;
                 ringingWatchId = watchId;
+                ringingAlarm = alarm;
                 ringingSession = SystemClock.elapsedRealtimeNanos();
+                String rawLabel = (String) Reflect.get(alarm, "label");
+                String label = wake ? wakeLabel(rawLabel) : truncate(rawLabel);
                 JSONObject event = new JSONObject().put("kind", "start").put("id", watchId)
                     .put("session", ringingSession).put("row", alarmRow(watchId,
                         (Integer) Reflect.get(alarm, "hour"), (Integer) Reflect.get(alarm, "minutes"), days,
-                        true, (String) Reflect.get(alarm, "label"), (Long) Reflect.get(alarm, "time")));
-                attachMirrorIdentity(event, id, NotificationPolicy.ClockAlert.RING, notificationStartedAt);
+                        true, label, (Long) Reflect.get(alarm, "time"), readSnoozeMinutes()));
+                attachMirrorIdentity(event, id,
+                    wake ? NotificationPolicy.ClockAlert.WAKE : NotificationPolicy.ClockAlert.RING,
+                    notificationStartedAt);
                 sendEvent("ring", event);
             } catch (Exception e) { Log.w("WatchSync", "Alarm ring event unavailable", e); }
         });
@@ -271,10 +295,11 @@ final class ClockBridge {
     }
 
     private void endAlarm() throws Exception {
-        if (ringingId < 0) return;
+        if (ringingWatchId < 0) return;
         int watchId = ringingWatchId;
         ringingId = -1;
         ringingWatchId = -1;
+        ringingAlarm = null;
         long session = ringingSession;
         ringingSession = 0;
         sendEvent("ring", new JSONObject().put("kind", "stop").put("id", watchId).put("session", session));
@@ -432,11 +457,42 @@ final class ClockBridge {
         if ("timer_dismiss".equals(operation) || "timer_restart".equals(operation)) {
             return applyTimer(operation, command.getLong("session"), entry);
         }
+        if ("alarm_snooze".equals(operation) || "alarm_dismiss".equals(operation)) {
+            applyAlarmAlertAction(operation, command.getLong("session"), command.getInt("id"));
+            return true;
+        }
         if (alarmInsertTracked && Config.enabled(prefs, Config.ALARMS, false)
                 && ("update".equals(operation) || "delete".equals(operation))) {
             synchronized (alarmIdentity) { applyRecord(command, operation); }
         }
         return true;
+    }
+
+    private void applyAlarmAlertAction(String operation, long session, int watchId) {
+        if (!Config.enabled(prefs, Config.RING, false)) return;
+        boolean wake = watchId == WearBridge.WAKE_ID;
+        if (wake ? !Config.enabled(prefs, Config.BEDTIME, false) : !Config.enabled(prefs, Config.ALARMS, false)) return;
+        Object alarm = ringingAlarm;
+        if (alarm == null || session != ringingSession || watchId != ringingWatchId) return;
+        boolean snooze = "alarm_snooze".equals(operation);
+        main.post(() -> {
+            try {
+                Class<?> alarmType = Reflect.type(loader, CLOCK_ROOT + "Alarm");
+                Class<?> helper = Reflect.type(loader, CLOCK_ROOT + "util.AlarmHelper");
+                if (snooze) {
+                    Reflect.method(helper, "snoozeAlarm", Context.class, alarmType).invoke(null, context, alarm);
+                } else {
+                    Reflect.method(helper, "dismissAlarm", Context.class, alarmType).invoke(null, context, alarm);
+                    WatchModule.safely("reset snooze reminder count", () ->
+                        Reflect.method(Reflect.type(loader, CLOCK_ROOT + "settings.AlarmSettingsActivity"),
+                            "resetSnoozeRepeatCountRemind").invoke(null));
+                }
+                Reflect.method(helper, "notifyToFinishAlertUI", Context.class).invoke(null, context);
+            } catch (Exception e) {
+                Log.w("WatchSync", "Watch alarm action failed: " + operation, e);
+                status("clock", "command_failed");
+            }
+        });
     }
 
     private void applyRecord(JSONObject command, String operation) throws Exception {

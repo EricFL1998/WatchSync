@@ -45,9 +45,29 @@ public class NotificationPolicyTest {
         assertNull(NotificationPolicy.clockAlert(17, NotificationPolicy.XIAOMI_ALARM_CHANNEL, false, service));
         assertNull(NotificationPolicy.clockAlert(17, NotificationPolicy.XIAOMI_ALARM_CHANNEL, true, 0));
         assertNull(NotificationPolicy.clockAlert(17, NotificationPolicy.XIAOMI_TIMER_CHANNEL, true, service));
-        assertNull(NotificationPolicy.clockAlert(Integer.MIN_VALUE,
+        assertEquals(NotificationPolicy.ClockAlert.WAKE, NotificationPolicy.clockAlert(Integer.MIN_VALUE,
             NotificationPolicy.XIAOMI_ALARM_CHANNEL, true, service));
         assertNull(NotificationPolicy.clockAlert(19, "new_or_snoozed_channel", true, service | insistent));
+    }
+
+    @Test public void wakeNotificationIsReplacedOnlyWhenBedtimeAndRingAreEnabled() {
+        SharedPreferences bedtimeAndRing = fakePrefs(Map.of(
+            Config.SyncCategory.CLOCK.key, true,
+            Config.ALARMS, false,
+            Config.BEDTIME, true,
+            Config.RING, true
+        ));
+        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.WAKE, bedtimeAndRing));
+        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, bedtimeAndRing));
+
+        SharedPreferences alarmsOnly = fakePrefs(Map.of(
+            Config.SyncCategory.CLOCK.key, true,
+            Config.ALARMS, true,
+            Config.BEDTIME, false,
+            Config.RING, true
+        ));
+        assertTrue(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.WAKE, alarmsOnly));
+        assertFalse(NotificationPolicy.allows(Config.CLOCK, NotificationPolicy.ClockAlert.RING, alarmsOnly));
     }
 
     @Test public void clockDedupRequiresTheSameNotificationKeyAndPostTimeDuringTheReceiptWindow() {

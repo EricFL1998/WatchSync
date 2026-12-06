@@ -21,8 +21,10 @@ final class HyperModesSource {
     private static final long MAX_WATCH_COMMAND_AGE = 30_000L;
     private static final long WATCH_CLOCK_SKEW = 5_000L;
     private static final String BEDTIME_ID = "bedtime";
+    static final String CINEMA_ID = "cinema";
 
-    record Snapshot(int modeCount, boolean bedtimeActive, int enabledRoutines, long revision, long changedAt) { }
+    record Snapshot(int modeCount, boolean bedtimeActive, boolean cinemaActive,
+                    int enabledRoutines, long revision, long changedAt) { }
 
     private HyperModesSource() { }
 
@@ -48,16 +50,18 @@ final class HyperModesSource {
             String activeId = config.isNull("activeModeId") ? null : config.getString("activeModeId");
             var modes = config.getJSONArray("modes");
             boolean bedtimeActive = false;
+            boolean cinemaActive = false;
             for (int i = 0; i < modes.length(); i++) {
                 JSONObject mode = modes.getJSONObject(i);
                 String id = mode.getString("id");
                 if (id.equals(activeId)) {
                     bedtimeActive = BEDTIME_ID.equals(id) && "BEDTIME".equals(mode.getString("type"));
+                    cinemaActive = CINEMA_ID.equals(id);
                 }
             }
             long revision = config.optLong("revision", 0L);
             long changedAt = config.optLong("activeModeChangedAt", 0L);
-            return new Snapshot(modes.length(), bedtimeActive, enabledRoutines(rawRoutines), revision, changedAt);
+            return new Snapshot(modes.length(), bedtimeActive, cinemaActive, enabledRoutines(rawRoutines), revision, changedAt);
         } catch (JSONException invalid) {
             return null;
         }

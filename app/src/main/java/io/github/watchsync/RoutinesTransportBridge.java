@@ -215,8 +215,9 @@ final class RoutinesTransportBridge {
         if (Config.routinesHostStatusOf(context) != Config.RoutinesHostStatus.TRANSPORT_READY) return;
         boolean allowModes = state.getBoolean(ALLOW_MODES, false);
         boolean allowSleep = state.getBoolean(ALLOW_SLEEP, false);
+        boolean allowCinema = state.getBoolean(SyncProvider.ALLOW_CINEMA, false);
         boolean allowRoutines = state.getBoolean(ALLOW_AUTOMATIONS, false);
-        if (!allowModes && !allowSleep && !allowRoutines) return;
+        if (!allowModes && !allowSleep && !allowCinema && !allowRoutines) return;
 
         String rawPath = payload.getString("path", "");
         String path = rawPath.startsWith("/") ? rawPath : "/" + rawPath;
@@ -231,7 +232,7 @@ final class RoutinesTransportBridge {
         }
 
         if ("data_changed".equals(eventType)) {
-            if ((!allowModes && !allowSleep) || !PATH_MODE_CURRENT.equals(path)) return;
+            if ((!allowModes && !allowSleep && !allowCinema) || !PATH_MODE_CURRENT.equals(path)) return;
             if (localNodeId == null) {
                 Bundle ping = callTransport("ping", null, null);
                 if (ping != null && ping.getBoolean("ok")) localNodeId = ping.getString("local_node_id");
@@ -240,7 +241,7 @@ final class RoutinesTransportBridge {
             String rawModes = Settings.Global.getString(context.getContentResolver(), HyperModesSource.MODES_KEY);
             RoutinesTransportCodec.WatchModeCommand cmd = RoutinesTransportCodec.decodeWatchModeState(
                 payload.getByteArray("data"), rawModes, System.currentTimeMillis());
-            if (cmd != null && RoutinesTransportCodec.allowsWatchModeCommand(cmd.modeId(), allowModes, allowSleep)) {
+            if (cmd != null && RoutinesTransportCodec.allowsWatchModeCommand(cmd.modeId(), allowModes, allowSleep, allowCinema)) {
                 sink.enqueueModeCommand(cmd.modeId(), cmd.active(), cmd.issuedAt());
             }
             return;
@@ -253,11 +254,11 @@ final class RoutinesTransportBridge {
                 if (allowModes) scheduleSync(true);
             }
             case "/mode/request/set-on-phone" -> {
-                if (!allowModes && !allowSleep) return;
+                if (!allowModes && !allowSleep && !allowCinema) return;
                 String rawModes = Settings.Global.getString(context.getContentResolver(), HyperModesSource.MODES_KEY);
                 RoutinesTransportCodec.WatchModeCommand cmd = RoutinesTransportCodec.decodeWatchModeRequest(
                     payload.getByteArray("data"), rawModes, System.currentTimeMillis());
-                if (cmd != null && RoutinesTransportCodec.allowsWatchModeCommand(cmd.modeId(), allowModes, allowSleep)) {
+                if (cmd != null && RoutinesTransportCodec.allowsWatchModeCommand(cmd.modeId(), allowModes, allowSleep, allowCinema)) {
                     sink.enqueueModeCommand(cmd.modeId(), cmd.active(), cmd.issuedAt());
                 }
             }
