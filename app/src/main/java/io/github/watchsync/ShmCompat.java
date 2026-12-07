@@ -57,18 +57,37 @@ final class ShmCompat {
         return CAPABILITY_SLEEP.equals(capability) ? CAPABILITY_ECG : capability;
     }
 
+    static boolean isNonSamsungHost(String manufacturer) {
+        return manufacturer == null || !"samsung".equalsIgnoreCase(manufacturer.trim());
+    }
+
     static boolean shouldSpoofPluginVendor(boolean healthOn, boolean cameraCategoryOn, boolean smsOn) {
         return healthOn || cameraCategoryOn || smsOn;
+    }
+
+    static boolean shouldSpoofPluginVendor(boolean healthOn, boolean cameraCategoryOn, boolean smsOn,
+                                           boolean nonSamsungHost) {
+        return nonSamsungHost || shouldSpoofPluginVendor(healthOn, cameraCategoryOn, smsOn);
     }
 
     static boolean shouldSpoofDefaultSmsCapability(boolean smsOn) {
         return smsOn;
     }
 
+    static boolean shouldSpoofDefaultSmsCapability(boolean smsOn, boolean nonSamsungHost) {
+        return nonSamsungHost || shouldSpoofDefaultSmsCapability(smsOn);
+    }
+
     static void patchCapabilityExchangeData(Map<Object, Object> data, boolean spoofVendor, boolean spoofSms) {
         if (data == null) return;
         if (spoofVendor) {
             data.put("vender", "samsung");
+            Object csc = data.get("csc");
+            String cscText = csc == null ? "" : csc.toString().trim();
+            if (cscText.isEmpty() || "null".equalsIgnoreCase(cscText)) {
+                data.put("csc", "CHC");
+            }
+            data.put("modelNumber", MODEL);
         }
         if (spoofSms) {
             data.put("defaultAppMessage", SAMSUNG_MESSAGES_PACKAGE);
@@ -79,11 +98,14 @@ final class ShmCompat {
         return shouldSpoofPluginVendor(
             Config.enabled(prefs, Config.HEALTH, false),
             Config.SyncCategory.CAMERA.enabled(prefs),
-            Config.enabled(prefs, Config.SMS, false));
+            Config.enabled(prefs, Config.SMS, false),
+            isNonSamsungHost(Build.MANUFACTURER));
     }
 
     private static boolean spoofSmsEnabled(SharedPreferences prefs) {
-        return shouldSpoofDefaultSmsCapability(Config.enabled(prefs, Config.SMS, false));
+        return shouldSpoofDefaultSmsCapability(
+            Config.enabled(prefs, Config.SMS, false),
+            isNonSamsungHost(Build.MANUFACTURER));
     }
 
     static void installPhone(WatchModule module, ClassLoader loader) {

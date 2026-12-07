@@ -1,5 +1,7 @@
 package io.github.watchsync
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -8,11 +10,15 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +49,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -55,7 +65,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import kotlinx.coroutines.delay
@@ -63,11 +76,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -120,6 +135,23 @@ class MainActivity : ComponentActivity() {
         val pagerState = rememberPagerState { 3 }
         val scope = rememberCoroutineScope()
         var expanded by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+        var activeGuide by rememberSaveable { mutableStateOf<String?>(null) }
+        if (activeGuide == "sms") {
+            WatchSmsGuideScreen(
+                onBack = { activeGuide = null },
+                onOpenPluginSettings = { openPluginSettings() },
+            )
+            return
+        }
+        if (activeGuide == "camera") {
+            WatchCameraGuideScreen(
+                onBack = { activeGuide = null },
+                onOpenPluginSettings = { openPluginSettings() },
+                onOpenCameraSettings = { openPackageSettings(Config.CAMERA) },
+                onOpenWearable = { openApp(PairingPolicy.HOST, Config.WATCH) },
+            )
+            return
+        }
         fun toggleCategory(id: Int) {
             expanded = ArrayList(if (id in expanded) expanded - id else expanded + id)
         }
@@ -362,6 +394,17 @@ class MainActivity : ComponentActivity() {
                                 if (canUseSms) getString(R.string.native_sms_summary)
                                 else getString(R.string.native_sms_setup),
                                 available = notificationsAvailable && hasXiaomiSms)
+                            ArrowPreference(
+                                title = getString(R.string.watch_sms_guide_entry),
+                                summary = getString(R.string.watch_sms_guide_entry_summary),
+                                onClick = { activeGuide = "sms" },
+                            )
+                            if (hasXiaomiSms && !canUseSms) {
+                                ArrowPreference(
+                                    title = getString(R.string.sms_permissions_open),
+                                    onClick = { openPluginSettings() },
+                                )
+                            }
                             Feature(preferences, Config.MSG, getString(R.string.mirrored_messages),
                                 getString(R.string.mirrored_messages_summary),
                                 available = notificationsAvailable, stockDefault = true)
@@ -584,6 +627,11 @@ class MainActivity : ComponentActivity() {
                                     else -> getString(R.string.camera_preview_summary)
                                 }, available = notificationsAvailable && cameraScoped && cameraSupported
                                     && cameraNearby && pluginNearby)
+                            ArrowPreference(
+                                title = getString(R.string.watch_camera_guide_entry),
+                                summary = getString(R.string.watch_camera_guide_entry_summary),
+                                onClick = { activeGuide = "camera" },
+                            )
                             if (notificationsAvailable && cameraSupported && !cameraNearby) {
                                 ArrowPreference(title = getString(R.string.camera_nearby_settings),
                                     onClick = { openPackageSettings(Config.CAMERA) })
@@ -1331,6 +1379,353 @@ class MainActivity : ComponentActivity() {
             runtime.cameraTime, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
         )
         return getString(R.string.camera_probe_last, getString(stage), time)
+    }
+
+    @Composable
+    private fun WatchSmsGuideScreen(
+        onBack: () -> Unit,
+        onOpenPluginSettings: () -> Unit,
+    ) {
+        BackHandler(onBack = onBack)
+        val guideScroll = MiuixScrollBehavior()
+        val listState = rememberLazyListState()
+        val background = watchGlassBackground()
+        val band = remember(background) { GlassTopAppBarDefaults.bandBrush(background) }
+        val backdrop = if (LocalView.current.isHardwareAccelerated && isRuntimeShaderSupported()) {
+            rememberLayerBackdrop(backgroundColor = background)
+        } else null
+        val colors = MiuixTheme.colorScheme
+        val dark = colors.background.luminance() < 0.5f
+        val accent = if (dark) Color(0xFFB2D5FF) else Color(0xFF235E99)
+        var copiedNotice by rememberSaveable { mutableStateOf<String?>(null) }
+
+        val watchActivateCommand =
+            "adb shell am broadcast -a com.samsung.android.wear.retailmode.ACTIVATE_SAMSUNG_MESSAGE " +
+                "-n com.samsung.android.messaging/com.samsung.android.messaging.service.receiver.RetailModeReceiver"
+        val hyperOsSmsCommand =
+            "adb shell appops set ${Config.WATCH} ${PairingRootMain.RESTRICTED_MESSAGES_OP} allow"
+
+        Scaffold(
+            containerColor = background,
+            topBar = {
+                GlassTopAppBar(
+                    title = getString(R.string.watch_sms_guide_title),
+                    scrollBehavior = guideScroll,
+                    progressiveBlur = backdrop != null,
+                    backdrop = backdrop,
+                    bandBrush = band,
+                    navigationIcon = {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = getString(R.string.watch_sms_guide_back),
+                                    onClick = onBack,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_back),
+                                contentDescription = getString(R.string.watch_sms_guide_back),
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.onSurface,
+                            )
+                        }
+                    },
+                )
+            },
+        ) { insets ->
+            val direction = LocalLayoutDirection.current
+            LazyColumn(
+                modifier = Modifier.fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .watchGlassBackdrop(background)
+                    .padding(
+                        start = insets.calculateStartPadding(direction),
+                        end = insets.calculateEndPadding(direction),
+                    )
+                    .nestedScroll(guideScroll.nestedScrollConnection),
+                state = listState,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(
+                    start = 18.dp,
+                    top = insets.calculateTopPadding() + 4.dp,
+                    end = 18.dp,
+                    bottom = insets.calculateBottomPadding() + 28.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item("new_watch") {
+                    GlassSettingsCard(
+                        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                        emphasized = true,
+                        padding = PaddingValues(20.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = getString(R.string.watch_sms_guide_new_watch_title),
+                                color = colors.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                            )
+                            Text(
+                                text = getString(R.string.watch_sms_guide_new_watch_body),
+                                color = colors.onSurfaceVariantSummary,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                            )
+                            if (copiedNotice != null) {
+                                Text(
+                                    text = copiedNotice!!,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    color = accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+                item("restore_watch") {
+                    SettingsGroup(getString(R.string.watch_sms_guide_restore_section)) {
+                        BasicComponent(
+                            title = getString(R.string.watch_sms_guide_step1_title),
+                            summary = getString(R.string.watch_sms_guide_step1_body),
+                        )
+                        BasicComponent(
+                            title = getString(R.string.watch_sms_guide_step2_title),
+                            summary = getString(R.string.watch_sms_guide_step2_body),
+                        )
+                        CommandSnippetCard(
+                            command = watchActivateCommand,
+                            buttonText = getString(R.string.watch_sms_guide_copy_watch_cmd),
+                            accent = accent,
+                            dark = dark,
+                            onCopy = {
+                                copyToClipboard("watch_sms_activate", watchActivateCommand)
+                                copiedNotice = getString(R.string.watch_sms_guide_copied)
+                            },
+                        )
+                        BasicComponent(
+                            title = getString(R.string.watch_sms_guide_step3_title),
+                            summary = getString(R.string.watch_sms_guide_step3_body),
+                        )
+                    }
+                }
+                item("hyperos_sms") {
+                    SettingsGroup(getString(R.string.watch_sms_guide_sync_section)) {
+                        ArrowPreference(
+                            title = getString(R.string.watch_sms_guide_perm_title),
+                            summary = getString(R.string.watch_sms_guide_perm_body),
+                            onClick = onOpenPluginSettings,
+                        )
+                        BasicComponent(
+                            title = getString(R.string.watch_sms_guide_hyperos_title),
+                            summary = getString(R.string.watch_sms_guide_hyperos_body),
+                        )
+                        CommandSnippetCard(
+                            command = hyperOsSmsCommand,
+                            buttonText = getString(R.string.watch_sms_guide_copy_phone_cmd),
+                            accent = accent,
+                            dark = dark,
+                            onCopy = {
+                                copyToClipboard("hyperos_restricted_sms", hyperOsSmsCommand)
+                                copiedNotice = getString(R.string.watch_sms_guide_copied)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CommandSnippetCard(
+        command: String,
+        buttonText: String,
+        accent: Color,
+        dark: Boolean,
+        onCopy: () -> Unit,
+    ) {
+        val colors = MiuixTheme.colorScheme
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (dark) Color(0x660E1622) else Color(0x88E5EEF8))
+                    .border(
+                        1.dp,
+                        if (dark) Color(0x28E1F0FF) else Color(0x334987B5),
+                        RoundedCornerShape(14.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = command,
+                    color = colors.onSurface,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+            TextButton(
+                text = buttonText,
+                onClick = onCopy,
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 44.dp,
+                colors = ButtonDefaults.textButtonColors(
+                    color = accent.copy(alpha = if (dark) 0.16f else 0.11f),
+                    textColor = accent,
+                ),
+            )
+        }
+    }
+
+    @Composable
+    private fun WatchCameraGuideScreen(
+        onBack: () -> Unit,
+        onOpenPluginSettings: () -> Unit,
+        onOpenCameraSettings: () -> Unit,
+        onOpenWearable: () -> Unit,
+    ) {
+        BackHandler(onBack = onBack)
+        val guideScroll = MiuixScrollBehavior()
+        val listState = rememberLazyListState()
+        val background = watchGlassBackground()
+        val band = remember(background) { GlassTopAppBarDefaults.bandBrush(background) }
+        val backdrop = if (LocalView.current.isHardwareAccelerated && isRuntimeShaderSupported()) {
+            rememberLayerBackdrop(backgroundColor = background)
+        } else null
+        val colors = MiuixTheme.colorScheme
+
+        Scaffold(
+            containerColor = background,
+            topBar = {
+                GlassTopAppBar(
+                    title = getString(R.string.watch_camera_guide_title),
+                    scrollBehavior = guideScroll,
+                    progressiveBlur = backdrop != null,
+                    backdrop = backdrop,
+                    bandBrush = band,
+                    navigationIcon = {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = getString(R.string.watch_sms_guide_back),
+                                    onClick = onBack,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_back),
+                                contentDescription = getString(R.string.watch_sms_guide_back),
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.onSurface,
+                            )
+                        }
+                    },
+                )
+            },
+        ) { insets ->
+            val direction = LocalLayoutDirection.current
+            LazyColumn(
+                modifier = Modifier.fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .watchGlassBackdrop(background)
+                    .padding(
+                        start = insets.calculateStartPadding(direction),
+                        end = insets.calculateEndPadding(direction),
+                    )
+                    .nestedScroll(guideScroll.nestedScrollConnection),
+                state = listState,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(
+                    start = 18.dp,
+                    top = insets.calculateTopPadding() + 4.dp,
+                    end = 18.dp,
+                    bottom = insets.calculateBottomPadding() + 28.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item("camera_why") {
+                    GlassSettingsCard(
+                        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                        emphasized = true,
+                        padding = PaddingValues(20.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = getString(R.string.watch_camera_guide_why_title),
+                                color = colors.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                            )
+                            Text(
+                                text = getString(R.string.watch_camera_guide_why_body),
+                                color = colors.onSurfaceVariantSummary,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                            )
+                        }
+                    }
+                }
+                item("camera_steps") {
+                    SettingsGroup(getString(R.string.watch_camera_guide_steps_section)) {
+                        BasicComponent(
+                            title = getString(R.string.watch_camera_guide_step1_title),
+                            summary = getString(R.string.watch_camera_guide_step1_body),
+                        )
+                        BasicComponent(
+                            title = getString(R.string.watch_camera_guide_step2_title),
+                            summary = getString(R.string.watch_camera_guide_step2_body),
+                        )
+                        BasicComponent(
+                            title = getString(R.string.watch_camera_guide_step3_title),
+                            summary = getString(R.string.watch_camera_guide_step3_body),
+                        )
+                        ArrowPreference(
+                            title = getString(R.string.watch_camera_guide_open_wearable),
+                            summary = getString(R.string.watch_camera_guide_open_wearable_summary),
+                            onClick = onOpenWearable,
+                        )
+                    }
+                }
+                item("camera_permissions") {
+                    SettingsGroup(getString(R.string.watch_camera_guide_perm_section)) {
+                        ArrowPreference(
+                            title = getString(R.string.camera_nearby_settings),
+                            summary = getString(R.string.watch_camera_guide_camera_perm_body),
+                            onClick = onOpenCameraSettings,
+                        )
+                        ArrowPreference(
+                            title = getString(R.string.camera_plugin_nearby_settings),
+                            summary = getString(R.string.watch_camera_guide_plugin_perm_body),
+                            onClick = onOpenPluginSettings,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val manager = getSystemService(ClipboardManager::class.java) ?: return
+        manager.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     @Composable

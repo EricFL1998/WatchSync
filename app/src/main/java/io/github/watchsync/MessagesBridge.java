@@ -27,6 +27,10 @@ final class MessagesBridge {
     private static final String XIAOMI_MESSAGES = "com.android.mms";
     private static volatile Runnable watchRefresh;
 
+    static boolean shouldProtectWatchMessagesApp(boolean nonSamsungHost, boolean smsEnabled) {
+        return nonSamsungHost || smsEnabled;
+    }
+
     static void patchDefaultSmsRequestJson(JSONObject json, boolean ready) {
         if (!ready || json == null) return;
         try {
@@ -52,17 +56,23 @@ final class MessagesBridge {
         Method deleteCache = Reflect.method(type, "deleteJsonCache", String.class);
         Method instance = Reflect.method(type, "getInstance", Context.class);
         module.hook(Reflect.method(type, "isDefaultSmsApp")).intercept(chain -> {
-            if (nativeReady(context, prefs)) return true;
+            if (protectWatchAppTray(prefs)) return true;
             return chain.proceed();
         });
-        // Tell the watch Samsung Messages is preloaded & enabled on the phone so the watch
-        // keeps its preinstalled com.samsung.android.messaging visible in the app tray.
+        WatchModule.safely("watch Samsung Messages default check", () ->
+            module.hook(Reflect.method(type, "isSamsungMessageDefault")).intercept(chain -> {
+                if (protectWatchAppTray(prefs)) return true;
+                return chain.proceed();
+            }));
+        // Tell the watch Samsung Messages is preloaded & enabled on the phone so freshly paired
+        // Bluetooth watches never permanently hide com.samsung.android.messaging during OOBE,
+        // even before SMS permissions or the native SMS toggle are turned on.
         WatchModule.safely("watch Samsung Messages package status", () -> {
             Class<?> pkgInfo = Reflect.type(loader, PACKAGE_INFO);
             module.hook(Reflect.method(pkgInfo, "isSamsungMessagePreloaded", Context.class))
-                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+                .intercept(chain -> protectWatchAppTray(prefs) ? Boolean.TRUE : chain.proceed());
             module.hook(Reflect.method(pkgInfo, "isSamsungMessageEnabled", Context.class))
-                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+                .intercept(chain -> protectWatchAppTray(prefs) ? Boolean.TRUE : chain.proceed());
         });
         WatchModule.safely("watch Samsung Messages default request", () -> {
             Class<?> req = Reflect.type(loader, DEFAULT_SMS_REQUEST);
@@ -70,7 +80,7 @@ final class MessagesBridge {
             ctor.setAccessible(true);
             module.hook(ctor).intercept(chain -> {
                 Object result = chain.proceed();
-                if (nativeReady(context, prefs)) {
+                if (protectWatchAppTray(prefs)) {
                     WatchModule.safely("patch DefaultSmsApplicationRequest fields", () -> {
                         Object self = chain.getThisObject();
                         Reflect.field(req, "mIsDefaultSmsApplication").setBoolean(self, true);
@@ -85,7 +95,7 @@ final class MessagesBridge {
             });
             module.hook(Reflect.method(req, "toJSON")).intercept(chain -> {
                 Object result = chain.proceed();
-                if (result instanceof JSONObject json && nativeReady(context, prefs)) {
+                if (result instanceof JSONObject json && protectWatchAppTray(prefs)) {
                     patchDefaultSmsRequestJson(json, true);
                 }
                 return result;
@@ -108,28 +118,60 @@ final class MessagesBridge {
                 field.setBoolean(null, previous);
             }
         });
-        // Samsung asks for sim_slot and other columns Xiaomi's provider does not have.
-        // Query the columns it does have, then hand back a cursor with the missing ones filled in.
+        // Keep the watch sync batch enabled on Xiaomi even though com.samsung.android.messaging
+        // is not installed on the phone and WatchApps_AppsList.txt may not have refreshed yet.
+        WatchModule.safely("watch SMS sync readiness gates", () -> {
+            Class<?> notifyWrapper = Reflect.type(loader,
+                "com.samsung.android.companionapps.message.common.notification.NotificationSettingWrapper");
+            module.hook(Reflect.method(notifyWrapper, "isWatchMessageInstalled", String.class))
+                .intercept(chain -> protectWatchAppTray(prefs) ? Boolean.TRUE : chain.proceed());
+            WatchModule.safely("watch SMS default indication gate", () ->
+                module.hook(Reflect.method(notifyWrapper, "isNeedSendDefaultSmsInd", String.class))
+                    .intercept(chain -> protectWatchAppTray(prefs) ? Boolean.TRUE : chain.proceed()));
+            module.hook(Reflect.method(notifyWrapper, "getMessageAppEnable", String.class, boolean.class))
+                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+            Class<?> syncPref = Reflect.type(loader,
+                "com.samsung.android.companionapps.message.sync.WatchSyncPreference");
+            module.hook(Reflect.method(syncPref, "isMessageWatchInstalled"))
+                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+            module.hook(Reflect.method(syncPref, "isMessageAppEnabled"))
+                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+        });
+        // Samsung asks for sim_slot, reserved, and Samsung-only WHERE columns Xiaomi's provider does not have.
+        // Rewrite the WHERE clause and query the columns Xiaomi has, then fill in missing columns in the cursor.
         Class<?> wrapper = Reflect.type(loader,
             "com.samsung.android.companionapps.message.common.SqliteWrapper");
         module.hook(Reflect.method(wrapper, "query", android.content.Context.class, android.net.Uri.class,
             String[].class, String.class, String[].class, String.class)).intercept(chain -> {
             if (!nativeReady(context, prefs)) return chain.proceed();
             android.net.Uri uri = (android.net.Uri) chain.getArg(1);
-            if (uri == null || !"sms".equals(uri.getAuthority())) return chain.proceed();
+            String authority = uri == null ? null : uri.getAuthority();
+            if (!"sms".equals(authority) && !"mms".equals(authority)) return chain.proceed();
             String[] asked = (String[]) chain.getArg(2);
-            if (asked == null || asked.length == 0) return chain.proceed();
-            String[] translated = NativeAlertPolicy.queryColumns(asked);
-            if (java.util.Arrays.equals(asked, translated)) return chain.proceed();
+            String selection = (String) chain.getArg(3);
+            String cleanSelection = NativeAlertPolicy.sanitizeSmsSelection(selection);
+            boolean selectionChanged = cleanSelection != null && !cleanSelection.equals(selection);
+            boolean wrapCursor = false;
+            String[] translated = asked;
+            if (asked != null && asked.length > 0) {
+                translated = NativeAlertPolicy.queryColumns(asked);
+                wrapCursor = !java.util.Arrays.equals(asked, translated);
+            }
+            if (!selectionChanged && !wrapCursor) return chain.proceed();
             Object[] args = chain.getArgs().toArray();
-            args[2] = translated;
+            if (wrapCursor) args[2] = translated;
+            if (selectionChanged) args[3] = cleanSelection;
             Object cursor = chain.proceed(args);
-            return cursor instanceof android.database.Cursor source ? new SmsColumnCursor(source, asked) : cursor;
+            return wrapCursor && cursor instanceof android.database.Cursor source
+                ? new SmsColumnCursor(source, asked) : cursor;
         });
+        Method postSync = Reflect.method(sync, "post", android.content.Intent.class);
         var handler = new Handler(Looper.getMainLooper());
         var refresh = (Runnable) () -> WatchModule.safely("refresh watch SMS capability", () -> {
             Object checker = instance.invoke(null, context);
-            if (nativeReady(context, prefs)) {
+            boolean protect = protectWatchAppTray(prefs);
+            boolean syncReady = nativeReady(context, prefs);
+            if (protect) {
                 ShmCompat.refreshPluginCapability();
                 if (wear != null) {
                     wear.runBackground(() -> {
@@ -149,6 +191,14 @@ final class MessagesBridge {
                                 deleteCache.invoke(checker, nodeId);
                                 sendDefaultOne.invoke(checker, nodeId, true);
                             });
+                            if (syncReady) {
+                                WatchModule.safely("trigger watch SMS sync", () -> {
+                                    Intent syncIntent = new Intent("com.samsung.wearos.message.RE_SYNC_REQUEST")
+                                        .putExtra("deviceId", nodeId)
+                                        .putExtra("noDelay", true);
+                                    postSync.invoke(null, syncIntent);
+                                });
+                            }
                         }
                     });
                 }
@@ -159,7 +209,7 @@ final class MessagesBridge {
         module.keepPreferenceListener(prefs, (changed, key) -> {
             if (Config.SMS.equals(key) || Config.SyncCategory.MESSAGES.key.equals(key)) handler.post(refresh);
         });
-        if (Config.enabled(prefs, Config.SMS, false)) handler.postDelayed(refresh, 3500);
+        if (protectWatchAppTray(prefs)) handler.postDelayed(refresh, 3500);
         WatchModule.safely("observe watch SMS permissions", () -> context.getContentResolver()
             .registerContentObserver(SyncProvider.PHONE_EVENT, false, ClockBridge.observe(() -> {
                 if (Config.enabled(prefs, Config.SMS, false)) handler.post(refresh);
@@ -190,6 +240,12 @@ final class MessagesBridge {
         } catch (ReflectiveOperationException e) {
             Log.w("WatchSync", "Xiaomi message handoff unavailable", e);
         }
+    }
+
+    private static boolean protectWatchAppTray(SharedPreferences prefs) {
+        return shouldProtectWatchMessagesApp(
+            ShmCompat.isNonSamsungHost(android.os.Build.MANUFACTURER),
+            Config.enabled(prefs, Config.SMS, false));
     }
 
     private static boolean nativeReady(Context context, SharedPreferences prefs) {

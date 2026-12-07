@@ -30,6 +30,47 @@ public class NativeAlertPolicyTest {
         assertEquals("", NativeAlertPolicy.virtualValue("callback_number", slot));
         assertEquals(0, NativeAlertPolicy.virtualValue("group_id", slot));
         assertEquals(0, NativeAlertPolicy.virtualValue("hidden", slot));
+        assertEquals(0, NativeAlertPolicy.virtualValue("reserved", slot));
+        assertEquals("", NativeAlertPolicy.virtualValue("correlation_tag", slot));
+
+        String[] idProj = {"_id", "read", "type", "address", "protocol", "date", "reserved"};
+        assertEquals(java.util.List.of("_id", "read", "type", "address", "protocol", "date"),
+            java.util.Arrays.asList(NativeAlertPolicy.queryColumns(idProj)));
+    }
+
+    @Test public void sanitizesSamsungOnlySmsAndMmsWhereClausesWithoutDroppingBindArgs() {
+        String recvWhere = "(type = 1 AND address != 'CBmessages' AND thread_id NOT NULL AND app_id!=-1 "
+            + "AND ((date>? AND protocol != 0) OR _id>?) AND hidden = 0 AND (using_mode = 0 OR using_mode IS NULL)) "
+            + "AND bin_info != 1";
+        String cleanRecv = NativeAlertPolicy.sanitizeSmsSelection(recvWhere);
+        assertFalse(cleanRecv.contains("app_id"));
+        assertFalse(cleanRecv.contains("hidden"));
+        assertFalse(cleanRecv.contains("using_mode"));
+        assertFalse(cleanRecv.contains("bin_info"));
+        assertEquals(2, cleanRecv.chars().filter(c -> c == '?').count());
+
+        String sentWhere = "(type = 2 AND ( group_id is null or group_id <= 0) AND thread_id NOT NULL "
+            + "AND _id>? AND date>? AND hidden=0 AND (using_mode = 0 OR using_mode IS NULL)) "
+            + "AND (app_id !=-1 AND app_id !=910208)";
+        String cleanSent = NativeAlertPolicy.sanitizeSmsSelection(sentWhere);
+        assertFalse(cleanSent.contains("group_id"));
+        assertFalse(cleanSent.contains("app_id"));
+        assertFalse(cleanSent.contains("hidden"));
+        assertFalse(cleanSent.contains("using_mode"));
+        assertEquals(2, cleanSent.chars().filter(c -> c == '?').count());
+
+        String ddmWhere = "(type = 2 AND status=0 AND _id >? AND (using_mode = 0 OR using_mode IS NULL)) "
+            + "AND delivery_date NOT NULL";
+        String cleanDdm = NativeAlertPolicy.sanitizeSmsSelection(ddmWhere);
+        assertFalse(cleanDdm.contains("delivery_date"));
+        assertTrue(cleanDdm.contains("0=1"));
+        assertEquals(1, cleanDdm.chars().filter(c -> c == '?').count());
+
+        String reservedWhere = "reserved = 0 and ((group_type is null and type = 2) or group_type = 2) AND _id IN (1)";
+        String cleanReserved = NativeAlertPolicy.sanitizeSmsSelection(reservedWhere);
+        assertFalse(cleanReserved.contains("reserved"));
+        assertFalse(cleanReserved.contains("group_type"));
+        assertTrue(cleanReserved.contains("(type = 2)"));
     }
 
 }

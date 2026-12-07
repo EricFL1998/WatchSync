@@ -317,9 +317,18 @@ public final class PairingRootMain {
         catch (PackageManager.NameNotFoundException ignored) { return false; }
     }
 
+    static final String RESTRICTED_MESSAGES_OP = "READ_RESTRICTED_MESSAGES";
+
+    static boolean shouldAllowRestrictedSmsOp(Set<PairingPolicy.Access> selected, boolean miui) {
+        return miui && selected != null && selected.contains(PairingPolicy.Access.SMS);
+    }
+
     private void prepareSpecialAccess(String pkg, List<String> declared, Set<PairingPolicy.Access> selected,
             JSONArray denied) {
         String id = Integer.toString(user);
+        if (shouldAllowRestrictedSmsOp(selected, miui)) {
+            command("/system/bin/cmd", "appops", "set", "--user", id, pkg, RESTRICTED_MESSAGES_OP, "allow");
+        }
         if (selected.contains(PairingPolicy.Access.NOTIFICATION_LISTENER)) {
             List<ComponentName> listeners = notificationServices(pkg);
             if (listeners.isEmpty()) denied.put(BIND_NOTIFICATIONS);

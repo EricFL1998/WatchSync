@@ -90,5 +90,11 @@ public class PairingPolicyTest {
         assertTrue(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.WEARABLE));
         assertTrue(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.HEALTH));
         assertFalse(PairingPolicy.needsBackgroundLaunchAccess(PairingPolicy.Role.OTHER));
+
+        assertEquals("READ_RESTRICTED_MESSAGES", PairingRootMain.RESTRICTED_MESSAGES_OP);
+        assertTrue(PairingRootMain.shouldAllowRestrictedSmsOp(Set.of(PairingPolicy.Access.SMS), true));
+        assertFalse(PairingRootMain.shouldAllowRestrictedSmsOp(Set.of(PairingPolicy.Access.SMS), false));
+        assertFalse(PairingRootMain.shouldAllowRestrictedSmsOp(Set.of(PairingPolicy.Access.DND), true));
+        assertFalse(PairingRootMain.shouldAllowRestrictedSmsOp(null, true));
     }
 }

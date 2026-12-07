@@ -121,19 +121,30 @@ final class StockWatchCamera {
 
     static String discoverWatchAppClassName(Context context, String packageName) {
         if (context == null || packageName == null) return null;
-        try {
-            File appsDir = context.getDir("apps", Context.MODE_PRIVATE);
-            if (appsDir == null || !appsDir.isDirectory()) return null;
-            File[] children = appsDir.listFiles();
-            if (children == null) return null;
-            for (File child : children) {
-                File listFile = child.isDirectory() ? new File(child, "WatchApps_AppsList.txt") : child;
-                if (!listFile.isFile() || !"WatchApps_AppsList.txt".equals(listFile.getName())) continue;
-                String json = new String(Files.readAllBytes(listFile.toPath()), StandardCharsets.UTF_8);
-                String found = findWatchAppClassName(json, packageName);
-                if (found != null) return found;
+        for (String dirName : new String[]{"Apps", "apps"}) {
+            try {
+                File appsDir = context.getDir(dirName, Context.MODE_PRIVATE);
+                if (appsDir == null || !appsDir.isDirectory()) continue;
+                File[] children = appsDir.listFiles();
+                if (children == null) continue;
+                for (File child : children) {
+                    if (child.isDirectory()) {
+                        for (String fileName : new String[]{"WatchApps_HiddenAppsList.txt", "WatchApps_AppsList.txt"}) {
+                            File listFile = new File(child, fileName);
+                            if (!listFile.isFile()) continue;
+                            String json = new String(Files.readAllBytes(listFile.toPath()), StandardCharsets.UTF_8);
+                            String found = findWatchAppClassName(json, packageName);
+                            if (found != null) return found;
+                        }
+                    } else if ("WatchApps_HiddenAppsList.txt".equals(child.getName())
+                            || "WatchApps_AppsList.txt".equals(child.getName())) {
+                        String json = new String(Files.readAllBytes(child.toPath()), StandardCharsets.UTF_8);
+                        String found = findWatchAppClassName(json, packageName);
+                        if (found != null) return found;
+                    }
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
         return null;
     }
@@ -143,11 +154,16 @@ final class StockWatchCamera {
         if (discoveredClassName != null && !discoveredClassName.isEmpty()) {
             names.add(discoveredClassName);
         } else if (WATCH_CAMERA_PACKAGE.equals(packageName)) {
+            names.add("com.samsung.android.watch.cameracontroller.PreviewActivity");
             names.add("com.samsung.android.watch.cameracontroller.ui.preview.PreviewActivity");
             names.add("com.samsung.android.watch.cameracontroller.CameraControllerActivity");
             names.add("com.samsung.android.watch.cameracontroller.MainActivity");
+        } else if (ShmCompat.SAMSUNG_MESSAGES_PACKAGE.equals(packageName)) {
+            names.add("com.samsung.android.messaging.ui.MainActivity");
         }
-        names.add("");
+        if (names.isEmpty()) {
+            names.add("");
+        }
         return new ArrayList<>(names);
     }
 

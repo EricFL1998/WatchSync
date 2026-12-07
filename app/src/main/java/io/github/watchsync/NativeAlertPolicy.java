@@ -43,13 +43,33 @@ final class NativeAlertPolicy {
     static Object virtualValue(String name, int slot) {
         return switch (name) {
             case "sim_slot" -> slot;
-            case "sim_imsi", "callback_number" -> "";
-            case "group_id", "hidden" -> 0;
+            case "sim_imsi", "callback_number", "correlation_tag" -> "";
+            case "group_id", "hidden", "reserved", "bin_info", "using_mode", "app_id", "secret_mode" -> 0;
             default -> null;
         };
     }
 
+    /** Rewrites Samsung-only SMS/MMS WHERE clauses so Xiaomi's telephony provider can run them. */
+    static String sanitizeSmsSelection(String selection) {
+        if (selection == null || selection.isEmpty()) return selection;
+        String out = selection;
+        out = out.replaceAll("(?i)\\(\\s*using_mode\\s*=\\s*0\\s+OR\\s+using_mode\\s+IS\\s+NULL\\s*\\)", "1=1");
+        out = out.replaceAll("(?i)\\(\\s*\\(\\s*group_type\\s+is\\s+null\\s+and\\s+type\\s*=\\s*2\\s*\\)\\s+or\\s+group_type\\s*=\\s*2\\s*\\)", "(type = 2)");
+        out = out.replaceAll("(?i)\\(\\s*group_id\\s+is\\s+null\\s+or\\s+group_id\\s*<=\\s*0\\s*\\)", "1=1");
+        out = out.replaceAll("(?i)\\(\\s*app_id\\s*!=\\s*-?\\d+\\s+AND\\s+app_id\\s*!=\\s*-?\\d+\\s*\\)", "1=1");
+        out = out.replaceAll("(?i)\\bapp_id\\s*!=\\s*-?\\d+", "1=1");
+        out = out.replaceAll("(?i)\\bdelivery_date\\s+NOT\\s+NULL\\b", "0=1");
+        out = out.replaceAll("(?i)\\bhidden\\s*=\\s*0\\b", "1=1");
+        out = out.replaceAll("(?i)\\breserved\\s*=\\s*0\\b", "1=1");
+        out = out.replaceAll("(?i)\\bbin_info\\s*!=\\s*1\\b", "1=1");
+        out = out.replaceAll("(?i)\\bsecret_mode\\s*=\\s*0\\b", "1=1");
+        out = out.replaceAll("(?i)\\busing_mode\\s*=\\s*0\\b", "1=1");
+        out = out.replaceAll("(?i)\\busing_mode\\s+IS\\s+NULL\\b", "1=1");
+        return out;
+    }
+
     private static final String XIAOMI_SIM_SLOT = "sim_id";
     private static final java.util.Set<String> FILLED = java.util.Set.of(
-        "sim_imsi", "callback_number", "group_id", "hidden");
+        "sim_imsi", "callback_number", "correlation_tag",
+        "group_id", "hidden", "reserved", "bin_info", "using_mode", "app_id", "secret_mode");
 }

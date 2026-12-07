@@ -139,15 +139,19 @@ public class StockWatchCompatibilityTest {
         assertNull(StockWatchCamera.findWatchAppClassName(appsJson, "com.example.missing"));
 
         assertEquals(
-            java.util.List.of("com.samsung.android.watch.cameracontroller.CameraControllerActivity", ""),
+            java.util.List.of("com.samsung.android.watch.cameracontroller.PreviewActivity"),
             StockWatchCamera.enableClassNamesForPackage(
                 StockWatchCamera.WATCH_CAMERA_PACKAGE,
-                "com.samsung.android.watch.cameracontroller.CameraControllerActivity"));
-        assertTrue(StockWatchCamera.enableClassNamesForPackage(StockWatchCamera.WATCH_CAMERA_PACKAGE, null).size() >= 2);
+                "com.samsung.android.watch.cameracontroller.PreviewActivity"));
+        assertTrue(StockWatchCamera.enableClassNamesForPackage(StockWatchCamera.WATCH_CAMERA_PACKAGE, null)
+            .contains("com.samsung.android.watch.cameracontroller.PreviewActivity"));
         assertEquals(
-            java.util.List.of("com.samsung.android.messaging.ui.MainActivity", ""),
+            java.util.List.of("com.samsung.android.messaging.ui.MainActivity"),
             StockWatchCamera.enableClassNamesForPackage(
                 ShmCompat.SAMSUNG_MESSAGES_PACKAGE, "com.samsung.android.messaging.ui.MainActivity"));
+        assertEquals(
+            java.util.List.of("com.samsung.android.messaging.ui.MainActivity"),
+            StockWatchCamera.enableClassNamesForPackage(ShmCompat.SAMSUNG_MESSAGES_PACKAGE, null));
 
         String enabledResp = "{\"msgId\":\"app_enable\",\"msgType\":3,\"data\":"
             + "{\"packageName\":\"com.samsung.android.watch.cameracontroller\",\"isEnabled\":true}}";
@@ -164,22 +168,41 @@ public class StockWatchCompatibilityTest {
         assertEquals(ShmCompat.CAPABILITY_ECG, ShmCompat.remapSleepCapability(ShmCompat.CAPABILITY_ECG));
         assertNull(ShmCompat.remapSleepCapability(null));
 
+        assertTrue(ShmCompat.isNonSamsungHost("Xiaomi"));
+        assertTrue(ShmCompat.isNonSamsungHost(""));
+        assertTrue(ShmCompat.isNonSamsungHost(null));
+        assertFalse(ShmCompat.isNonSamsungHost("samsung"));
+        assertFalse(ShmCompat.isNonSamsungHost("Samsung"));
+
         assertFalse(ShmCompat.shouldSpoofPluginVendor(false, false, false));
         assertTrue(ShmCompat.shouldSpoofPluginVendor(true, false, false));
         assertTrue(ShmCompat.shouldSpoofPluginVendor(false, true, false));
         assertTrue(ShmCompat.shouldSpoofPluginVendor(false, false, true));
+        assertTrue(ShmCompat.shouldSpoofPluginVendor(false, false, false, true));
+        assertFalse(ShmCompat.shouldSpoofPluginVendor(false, false, false, false));
         assertTrue(ShmCompat.shouldSpoofDefaultSmsCapability(true));
         assertFalse(ShmCompat.shouldSpoofDefaultSmsCapability(false));
+        assertTrue(ShmCompat.shouldSpoofDefaultSmsCapability(false, true));
+        assertFalse(ShmCompat.shouldSpoofDefaultSmsCapability(false, false));
+
+        assertTrue(MessagesBridge.shouldProtectWatchMessagesApp(true, false));
+        assertTrue(MessagesBridge.shouldProtectWatchMessagesApp(false, true));
+        assertFalse(MessagesBridge.shouldProtectWatchMessagesApp(false, false));
 
         var data = new java.util.HashMap<Object, Object>();
         data.put("vender", "Xiaomi");
+        data.put("csc", "null");
+        data.put("modelNumber", "M610BB");
         data.put("defaultAppMessage", "com.android.mms");
         ShmCompat.patchCapabilityExchangeData(data, true, false);
         assertEquals("samsung", data.get("vender"));
+        assertEquals("CHC", data.get("csc"));
+        assertEquals("SM-S928B", data.get("modelNumber"));
         assertEquals("com.android.mms", data.get("defaultAppMessage"));
 
         ShmCompat.patchCapabilityExchangeData(data, true, true);
         assertEquals("samsung", data.get("vender"));
+        assertEquals("CHC", data.get("csc"));
         assertEquals(ShmCompat.SAMSUNG_MESSAGES_PACKAGE, data.get("defaultAppMessage"));
 
         org.json.JSONObject smsReq = new org.json.JSONObject()
