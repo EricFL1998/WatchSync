@@ -8,13 +8,12 @@ import android.os.Bundle;
 import android.util.Log;
 import java.util.concurrent.ForkJoinPool;
 
-/** Bridges Galaxy Watch battery percentage from Watch7Plugin to Xiaomi Health's DeviceProvider for the HyperOS battery widget. */
+/** Bridges Galaxy Watch battery percentage from the active watch plugin to Xiaomi Health's DeviceProvider. */
 final class WatchBatteryBridge {
     static final long MAX_AGE_MS = 30 * 60_000L;
     static final long MAX_FUTURE_SKEW_MS = 60_000L;
     static final int WATCH_DEVICE_TYPE = 2;
     private static final String[] DEVICE_PROJECTION = {"device_name", "device_battery", "device_type", "device_icon"};
-    private static final String PLUGIN_BATTERY_URI = "content://com.samsung.wearable.watch7plugin.BatteryInfoProvider";
 
     private static volatile int lastSentLevel = -1;
     private static volatile boolean lastSentConnected;
@@ -112,7 +111,7 @@ final class WatchBatteryBridge {
             return;
         }
         long now = System.currentTimeMillis();
-        Uri batteryUri = Uri.parse(PLUGIN_BATTERY_URI);
+        Uri batteryUri = Uri.parse("content://" + app.getPackageName() + ".BatteryInfoProvider");
         if (now - lastSyncRequestAt >= 5 * 60_000L) {
             lastSyncRequestAt = now;
             try {

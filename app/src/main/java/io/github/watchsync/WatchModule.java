@@ -51,12 +51,13 @@ public final class WatchModule extends XposedModule {
             installFeature("Xiaomi earbuds source", () -> XiaomiBudsSource.install(this, loader, prefs));
             return;
         }
-        boolean stockNotificationProcess = Config.WATCH.equals(pkg) && (Config.WATCH + ":persistent").equals(processName);
+        boolean watchPlugin = WatchPlugins.isManager(pkg);
+        boolean stockNotificationProcess = watchPlugin && (pkg + ":persistent").equals(processName);
         boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(pkg);
         boolean samsungHealthRemote = samsungHealth && (pkg + ":remote").equals(processName);
         boolean xiaomiHealthDevice = Config.XIAOMI_HEALTH.equals(pkg) && (pkg + ":device").equals(processName);
         boolean watchManager = PairingPolicy.HOST.equals(pkg);
-        boolean main = pkg.equals(processName) && (Config.CLOCK.equals(pkg) || Config.WATCH.equals(pkg)
+        boolean main = pkg.equals(processName) && (Config.CLOCK.equals(pkg) || watchPlugin
             || Config.NOTES_APP.equals(pkg) || Config.XIAOMI_HEALTH.equals(pkg)
             || Config.CALENDAR_APP.equals(pkg) || Config.RECORDER_APP.equals(pkg)
             || samsungHealth || Config.HEALTH_SERVICE.equals(pkg) || Config.CAMERA.equals(pkg)
@@ -151,12 +152,6 @@ public final class WatchModule extends XposedModule {
             }
             return;
         }
-        if (Config.UNIFIED.equals(pkg)) {
-            if (Config.signed(info, Config.SAMSUNG_SIGNER)) {
-                ShmCompat.installPlugin(this, loader, prefs);
-            }
-            return;
-        }
         if (Config.CALENDAR_APP.equals(pkg)) {
             if (Config.trustedForSync(info, Config.CALENDAR_APP)) {
                 installFeature("Xiaomi shift calendar", () -> ShiftBridge.install(this, loader, app, prefs));
@@ -175,8 +170,10 @@ public final class WatchModule extends XposedModule {
             }
             return;
         }
-        if ((Config.WATCH + ":persistent").equals(processName)) {
-            if (Config.trustedForSync(info, Config.WATCH)) installNotificationHooks(app, loader, prefs);
+        if ((pkg + ":persistent").equals(processName)) {
+            if (WatchPlugins.isManager(pkg) && Config.trustedForSync(info, pkg)) {
+                installNotificationHooks(app, loader, prefs);
+            }
             return;
         }
         if (Config.SAMSUNG_HEALTH.equals(pkg)) {
@@ -234,7 +231,7 @@ public final class WatchModule extends XposedModule {
             }
             return;
         }
-        if (Config.WATCH.equals(pkg) && Config.trustedForSync(info, Config.WATCH)) {
+        if (WatchPlugins.isManager(pkg) && Config.trustedForSync(info, pkg)) {
             ShmCompat.installPlugin(this, loader, prefs);
             if (wear == null) {
                 wear = new WearBridge(app, loader, prefs);

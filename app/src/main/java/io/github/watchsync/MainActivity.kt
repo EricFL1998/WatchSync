@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
                 onBack = { activeGuide = null },
                 onOpenPluginSettings = { openPluginSettings() },
                 onOpenCameraSettings = { openPackageSettings(Config.CAMERA) },
-                onOpenWearable = { openApp(PairingPolicy.HOST, Config.WATCH) },
+                onOpenWearable = { openWearable() },
             )
             return
         }
@@ -169,7 +169,10 @@ class MainActivity : ComponentActivity() {
         val xiaomiRecorder = remember(revision) { Config.info(this, Config.RECORDER_APP) }
         val xiaomiBluetooth = remember(revision) { Config.info(this, Config.XIAOMI_BLUETOOTH) }
         val camera = remember(revision) { Config.info(this, Config.CAMERA) }
-        val plugin = remember(revision) { Config.info(this, Config.WATCH) }
+        val watchPackage = remember(binding, revision) {
+            WatchPlugins.active(this@MainActivity, binding?.scope) ?: Config.WATCH
+        }
+        val plugin = remember(revision, watchPackage) { Config.info(this, watchPackage) }
         val unified = remember(revision) { Config.info(this, Config.UNIFIED) }
         val health = remember(revision) { Config.info(this, Config.SHM) }
         val xiaomiHealth = remember(revision) { Config.info(this, Config.XIAOMI_HEALTH) }
@@ -195,9 +198,9 @@ class MainActivity : ComponentActivity() {
                 packageHasPermission(Config.CALENDAR_APP, android.Manifest.permission.WRITE_CALENDAR)
         }
         val shiftsEnabled = preferences?.let { Config.enabled(it, Config.SHIFTS, false) } == true
-        val supported = Config.trustedForSync(plugin, Config.WATCH)
+        val supported = Config.trustedForSync(plugin, watchPackage)
         val clockSupported = Config.trustedForSync(clock, Config.CLOCK)
-        val watchScoped = binding?.scope?.contains(Config.WATCH) == true
+        val watchScoped = binding?.scope?.contains(watchPackage) == true
         val clockScoped = binding?.scope?.contains(Config.CLOCK) == true
         val cameraScoped = binding?.scope?.contains(Config.CAMERA) == true
         val cameraSupported = Config.trustedForSync(camera, Config.CAMERA)
@@ -360,7 +363,7 @@ class MainActivity : ComponentActivity() {
                                     unified != null -> getString(R.string.unified_detected)
                                     else -> getString(R.string.pair_to_install)
                                 },
-                                onClick = { openApp(Config.WATCH, "com.samsung.android.app.watchmanager") },
+                                onClick = { openWatchApp() },
                             )
                             if (stockClock != null) {
                                 BasicComponent(title = getString(R.string.samsung_clock_detected),
@@ -741,7 +744,7 @@ class MainActivity : ComponentActivity() {
                                 if (runtime.weather == null && supported && watchScoped) {
                                     ArrowPreference(
                                         title = getString(R.string.open_wearable),
-                                        onClick = { openApp(PairingPolicy.HOST, Config.WATCH) },
+                                        onClick = { openWearable() },
                                     )
                                 }
                             }
@@ -790,7 +793,7 @@ class MainActivity : ComponentActivity() {
                             )
                             ArrowPreference(
                                 title = getString(R.string.open_wearable),
-                                onClick = { openApp("com.samsung.android.app.watchmanager", Config.WATCH) },
+                                onClick = { openWearable() },
                             )
                         }
                     }
@@ -1568,8 +1571,9 @@ class MainActivity : ComponentActivity() {
         val watchActivateCommand =
             "adb shell am broadcast -a com.samsung.android.wear.retailmode.ACTIVATE_SAMSUNG_MESSAGE " +
                 "-n com.samsung.android.messaging/com.samsung.android.messaging.service.receiver.RetailModeReceiver"
+        val watchPackage = remember { activeWatchPackage() }
         val hyperOsSmsCommand =
-            "adb shell appops set ${Config.WATCH} ${PairingRootMain.RESTRICTED_MESSAGES_OP} allow"
+            "adb shell appops set $watchPackage ${PairingRootMain.RESTRICTED_MESSAGES_OP} allow"
 
         Scaffold(
             containerColor = background,
@@ -2032,9 +2036,17 @@ class MainActivity : ComponentActivity() {
     private fun packageHasPermission(pkg: String, permission: String): Boolean =
         packageManager.checkPermission(permission, pkg) == PackageManager.PERMISSION_GRANTED
 
-    private fun pluginHasPermission(permission: String): Boolean = packageHasPermission(Config.WATCH, permission)
+    private fun activeWatchPackage(): String =
+        WatchPlugins.active(this, FrameworkConnection.binding?.scope) ?: Config.WATCH
 
-    private fun openPluginSettings() = openPackageSettings(Config.WATCH)
+    private fun pluginHasPermission(permission: String): Boolean =
+        packageHasPermission(activeWatchPackage(), permission)
+
+    private fun openPluginSettings() = openPackageSettings(activeWatchPackage())
+
+    private fun openWearable() = openApp(PairingPolicy.HOST, activeWatchPackage())
+
+    private fun openWatchApp() = openApp(activeWatchPackage(), PairingPolicy.HOST)
 
     private fun openRelease(url: String) = openIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 

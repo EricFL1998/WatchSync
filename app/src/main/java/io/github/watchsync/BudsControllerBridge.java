@@ -27,7 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Hooks com.samsung.wearable.watch7plugin's BudsControllerService to expose Xiaomi TWS
+ * Hooks the active Galaxy Watch plugin's BudsControllerService to expose Xiaomi TWS
  * earbuds on Watch7's stock Buds Controller (/indicator_buds) and forward noise-control
  * commands back to XiaomiBudsSource via SyncProvider.
  */

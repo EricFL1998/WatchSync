@@ -191,7 +191,8 @@ public final class PairingRootMain {
         int listenersRequested = 0;
         int listenersFailed = 0;
         if (!boot) {
-            Set<PairingPolicy.Access> selected = Config.trustedForSync(info, Config.WATCH) ? access : Set.of();
+            Set<PairingPolicy.Access> selected = PairingPolicy.role(pkg) == PairingPolicy.Role.MANAGER
+                ? access : Set.of();
             for (String permission : declared) {
                 if (!PairingPolicy.permissionAllowed(PairingPolicy.role(pkg), permission, selected)
                         || !isRuntimePermission(permission)) continue;

@@ -13,8 +13,8 @@ final class Config {
     static final String CALENDAR_APP = "com.android.calendar";
     static final String WEATHER_APP = "com.miui.weather2";
     static final String RECORDER_APP = "com.android.soundrecorder";
-    static final String WATCH = "com.samsung.wearable.watch7plugin";
-    static final String UNIFIED = "com.samsung.wearable.watchuniteplugin";
+    static final String WATCH = WatchPlugins.WATCH7;
+    static final String UNIFIED = WatchPlugins.UNIFIED;
     static final String SHM = "com.samsung.android.shealthmonitor";
     static final String SAMSUNG_HEALTH = "com.sec.android.app.shealth";
     static final String HEALTH_SERVICE = "com.samsung.android.swsportplugin";
@@ -210,6 +210,7 @@ final class Config {
             return XIAOMI_BLUETOOTH_SIGNER.equals(signer) || CLOCK_SIGNER.equals(signer)
                 || XIAOMI_APPS_SIGNER.equals(signer);
         }
+        if (WatchPlugins.isManager(expectedPackage)) return SAMSUNG_SIGNER.equals(signer);
         String expectedSigner = switch (expectedPackage) {
             case BuildConfig.APPLICATION_ID -> "b84531f8dc2246335329e64946d7ce996201fc02bce482b4ef3c32f0951d4b1c";
             case CLOCK, CAMERA, NOTES_APP, RECORDER_APP, XIAOMI_HEALTH -> CLOCK_SIGNER;

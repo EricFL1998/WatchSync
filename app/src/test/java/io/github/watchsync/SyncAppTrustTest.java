@@ -37,7 +37,14 @@ public class SyncAppTrustTest {
         assertFalse(Config.trustedForSync(Config.SAMSUNG_HEALTH, Config.SAMSUNG_HEALTH, Config.SAMSUNG_SIGNER));
         assertFalse(Config.trustedForSync(Config.CAMERA, Config.CAMERA, ""));
         assertFalse(Config.trustedForSync(Config.WATCH, null, Config.SAMSUNG_SIGNER));
-        assertFalse(Config.trustedForSync(Config.UNIFIED, Config.UNIFIED, Config.SAMSUNG_SIGNER));
+    }
+
+    @Test public void acceptsEverySamsungWatchManagerWithTheSamsungSigner() {
+        for (String manager : new String[]{WatchPlugins.WATCH4, WatchPlugins.WATCH5,
+                WatchPlugins.WATCH6, WatchPlugins.WATCH7, WatchPlugins.UNIFIED}) {
+            assertTrue(Config.trustedForSync(manager, manager, Config.SAMSUNG_SIGNER));
+            assertFalse(Config.trustedForSync(manager, manager, Config.CLOCK_SIGNER));
+        }
     }
 
     @Test public void acceptsHyperModesEventsOnlyFromTheOfficialSignedPackage() {

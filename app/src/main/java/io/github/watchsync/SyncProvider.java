@@ -178,13 +178,16 @@ public final class SyncProvider extends ContentProvider {
         try {
             PackageInfo info = own || caller == null ? null : Config.info(context, caller);
             boolean clock = Config.CLOCK.equals(caller) && Config.trustedForSync(info, Config.CLOCK);
-            boolean plugin = Config.WATCH.equals(caller) && Config.trustedForSync(info, Config.WATCH);
+            boolean plugin = WatchPlugins.isManager(caller) && Config.trustedForSync(info, caller);
             boolean camera = Config.CAMERA.equals(caller) && Config.trustedForSync(info, Config.CAMERA);
             boolean notes = Config.NOTES_APP.equals(caller) && Config.trustedForSync(info, Config.NOTES_APP);
             boolean recorder = Config.RECORDER_APP.equals(caller) && Config.trustedForSync(info, Config.RECORDER_APP);
             boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(caller) && Config.trustedForSync(info, Config.SAMSUNG_HEALTH);
             boolean xiaomiBluetooth = Config.XIAOMI_BLUETOOTH.equals(caller)
                 && Config.trustedForSync(info, Config.XIAOMI_BLUETOOTH);
+            if (plugin && !caller.equals(state.getString("active_watch_package", null))) {
+                state.edit().putString("active_watch_package", caller).apply();
+            }
             switch (method) {
                 case "clock" -> {
                     require(clock);
@@ -470,9 +473,11 @@ public final class SyncProvider extends ContentProvider {
                 }
                 case "todo_register" -> {
                     require(notes);
-                    PackageInfo watch = Config.info(context, Config.WATCH);
-                    int watchUid = Config.trustedForSync(watch, Config.WATCH) && watch.applicationInfo != null
-                        ? watch.applicationInfo.uid : -1;
+                    String watchPackage = state.getString("active_watch_package", null);
+                    if (!WatchPlugins.isManager(watchPackage)) watchPackage = WatchPlugins.active(context, null);
+                    PackageInfo watch = watchPackage == null ? null : Config.info(context, watchPackage);
+                    int watchUid = watchPackage != null && Config.trustedForSync(watch, watchPackage)
+                        && watch.applicationInfo != null ? watch.applicationInfo.uid : -1;
                     IBinder endpoint = extras == null || watchUid < 0 ? null : extras.getBinder("notes");
                     if (!java.util.Objects.equals(todoEndpoint, endpoint)) {
                         todoEndpoint = endpoint;
@@ -765,10 +770,10 @@ public final class SyncProvider extends ContentProvider {
 
     private Bundle weatherSnapshot() {
         String caller = getCallingPackage();
-        require(Config.WATCH.equals(caller));
+        require(WatchPlugins.isManager(caller));
         long identity = Binder.clearCallingIdentity();
         try {
-            require(Config.trustedForSync(Config.info(context, caller), Config.WATCH));
+            require(Config.trustedForSync(Config.info(context, caller), caller));
             if (!state.getBoolean(WeatherBridge.ALLOW_SYNC, false)
                     || !Config.trustedForSync(Config.info(context, Config.WEATHER_APP), Config.WEATHER_APP)) return Bundle.EMPTY;
             Bundle snapshot = XiaomiWeather.request(context);

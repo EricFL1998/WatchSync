@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.71.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.72.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -10,7 +10,7 @@ Starting with 0.19.7, Android installs Watch Sync as `io.github.ericfl1998.watch
 
 1. Pair the watch through Galaxy Wearable.
 2. Install the Watch Sync APK on the phone and enable it in an LSPosed build that supports API 102.
-3. Select Xiaomi Clock and Galaxy Watch Plugin in the module scope. Select Samsung Health Monitor if you want SHM compatibility.
+3. Select Xiaomi Clock and the Galaxy Watch plugin for your model: Watch4/FE uses `com.samsung.android.waterplugin`, Watch5 uses `com.samsung.android.heartplugin`, Watch6 uses `com.samsung.wearable.watch6plugin`, Watch7/Ultra uses `com.samsung.wearable.watch7plugin`, and Watch8 or later uses `com.samsung.wearable.watchuniteplugin`. Select Samsung Health Monitor if you want SHM compatibility.
 4. Open Watch Sync and tap **Check setup**. Restart the scoped apps after changing scopes. Open Xiaomi Clock once to supply the first snapshot.
 5. Open the floating **Sync** tab and expand a category to find its switches. For your first alarm check, create a disabled alarm in Xiaomi Clock and look for it in the stock watch Alarm app. Confirm its time, then test editing. Enable alarm alerts separately when you are ready to test ringing.
 
@@ -77,7 +77,7 @@ Xiaomi Weather versions that use the native forecast provider, such as 18.0.1.4-
 
 ### Xiaomi earbuds in the Buds Controller
 
-Select Xiaomi Bluetooth Extension (`com.xiaomi.bluetooth`) and the Galaxy Watch7 plugin in LSPosed, then restart the plugin and reconnect the earbuds. Open **Sync → Xiaomi system apps** and enable the experimental Buds Controller option. It is off by default and provides battery and wear status as well as noise cancellation, transparency, and off modes. Availability depends on the earbuds and system version.
+Select Xiaomi Bluetooth Extension (`com.xiaomi.bluetooth`) and the Galaxy Watch plugin for your watch in LSPosed, then restart the plugin and reconnect the earbuds. Open **Sync → Xiaomi system apps** and enable the experimental Buds Controller option. It is off by default and provides battery and wear status as well as noise cancellation, transparency, and off modes. Availability depends on the earbuds and system version.
 
 ### Xiaomi Notes to-dos
 
@@ -105,7 +105,7 @@ The beta reads the active Xiaomi preview surface and sends its centre crop as 64
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.71.0 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.72.0 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

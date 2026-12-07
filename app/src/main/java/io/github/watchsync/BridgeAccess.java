@@ -9,9 +9,11 @@ final class BridgeAccess {
 
     static void grant(Context context) {
         int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
-        for (String pkg : new String[]{Config.CLOCK, Config.CAMERA, Config.WATCH, Config.XIAOMI_HEALTH,
-                Config.XIAOMI_BLUETOOTH, Config.NOTES_APP, Config.RECORDER_APP, Config.SAMSUNG_HEALTH,
-                HyperModesSource.PACKAGE}) {
+        java.util.List<String> packages = new java.util.ArrayList<>(WatchPlugins.installedManagers(context));
+        packages.addAll(java.util.List.of(Config.CLOCK, Config.CAMERA, Config.XIAOMI_HEALTH,
+            Config.XIAOMI_BLUETOOTH, Config.NOTES_APP, Config.RECORDER_APP, Config.SAMSUNG_HEALTH,
+            HyperModesSource.PACKAGE));
+        for (String pkg : packages) {
             if (Config.trustedForSync(Config.info(context, pkg), pkg)) {
                 try {
                     context.grantUriPermission(pkg, SyncProvider.URI, flags);

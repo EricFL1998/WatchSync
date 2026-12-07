@@ -1,6 +1,9 @@
 com.android.deskclock
 com.android.camera
 com.samsung.android.app.watchmanager
+com.samsung.android.waterplugin
+com.samsung.android.heartplugin
+com.samsung.wearable.watch6plugin
 com.samsung.wearable.watch7plugin
 com.samsung.wearable.watchuniteplugin
 com.samsung.android.shealthmonitor

@@ -302,8 +302,10 @@ final class MessagesBridge {
     }
 
     static boolean pluginHasSmsPermissions(Context context) {
+        String pkg = WatchPlugins.active(context, null);
+        if (pkg == null) return false;
         var manager = context.getPackageManager();
-        return manager.checkPermission(Manifest.permission.READ_SMS, Config.WATCH) == PackageManager.PERMISSION_GRANTED
-            && manager.checkPermission(Manifest.permission.SEND_SMS, Config.WATCH) == PackageManager.PERMISSION_GRANTED;
+        return manager.checkPermission(Manifest.permission.READ_SMS, pkg) == PackageManager.PERMISSION_GRANTED
+            && manager.checkPermission(Manifest.permission.SEND_SMS, pkg) == PackageManager.PERMISSION_GRANTED;
     }
 }
