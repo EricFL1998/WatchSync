@@ -36,9 +36,12 @@ import java.util.function.Supplier;
 /** Captures only Xiaomi Camera's active preview surface and streams it to one bonded watch. */
 final class BluetoothCameraPreview {
     private static final int SIZE = CameraPreviewWire.SIZE;
-    private static final int FPS = 12;
+    private static final int FPS = 10;
     private static final long FRAME_PERIOD = 1000L / FPS;
+    private static final int BIT_RATE = 280_000;
     private static final int MAX_PACKET = 512 * 1024;
+    static final int CONNECT_ATTEMPTS = 24;
+    static final int MAX_SURFACE_MISSES = 20;
     private final Context context;
     private final String address;
     private final Supplier<SurfaceView> source;
@@ -60,6 +63,7 @@ final class BluetoothCameraPreview {
     private int sequence;
     private byte[] parameterSets = new byte[0];
     private int readFailures;
+    private int surfaceMisses;
 
     BluetoothCameraPreview(Context context, String address, Supplier<SurfaceView> source,
             Consumer<String> state) {
@@ -76,7 +80,7 @@ final class BluetoothCameraPreview {
     void start() {
         thread.start();
         worker = new Handler(thread.getLooper());
-        main.postDelayed(startupTimeout, 12_000);
+        main.postDelayed(startupTimeout, 18_000);
         worker.post(this::prepare);
     }
 
@@ -90,16 +94,16 @@ final class BluetoothCameraPreview {
             MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, SIZE, SIZE);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, 360_000);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
-            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
             encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             encoderSurface = encoder.createInputSurface();
             encoder.start();
             bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
             signal("ready");
-            worker.postDelayed(this::connect, 400);
+            worker.postDelayed(this::connect, 250);
         } catch (Exception e) {
             fail(e);
         }
@@ -134,7 +138,7 @@ final class BluetoothCameraPreview {
     @SuppressLint("MissingPermission")
     private void connectSocket(BluetoothDevice peer, UUID service, boolean isControl) throws IOException {
         IOException last = null;
-        for (int attempt = 0; attempt < 4 && !closed.get(); attempt++) {
+        for (int attempt = 0; attempt < CONNECT_ATTEMPTS && !closed.get(); attempt++) {
             BluetoothSocket socket = peer.createRfcommSocketToServiceRecord(service);
             if (isControl) control = socket;
             else media = socket;
@@ -145,7 +149,7 @@ final class BluetoothCameraPreview {
             } catch (IOException e) {
                 closeSocket(socket);
                 last = e;
-                if (!closed.get()) SystemClock.sleep(275);
+                if (!closed.get()) SystemClock.sleep(250);
             }
         }
         throw new IOException("Watch7 RFCOMM service unavailable", last);
@@ -184,7 +188,11 @@ final class BluetoothCameraPreview {
         if (closed.get()) return;
         SurfaceView view = source.get();
         if (view == null) {
-            finish("closed");
+            if (++surfaceMisses >= MAX_SURFACE_MISSES) {
+                finish("closed");
+            } else {
+                sampleSoon(FRAME_PERIOD);
+            }
             return;
         }
         if (paused) {
@@ -194,15 +202,21 @@ final class BluetoothCameraPreview {
         Rect frame = new Rect(view.getHolder().getSurfaceFrame());
         int side = Math.min(frame.width(), frame.height());
         if (side < 2) {
-            finish("failed");
+            if (++surfaceMisses >= MAX_SURFACE_MISSES) {
+                finish("failed");
+            } else {
+                sampleSoon(FRAME_PERIOD);
+            }
             return;
         }
+        surfaceMisses = 0;
         Rect crop = new Rect((frame.width() - side) / 2, (frame.height() - side) / 2,
             (frame.width() + side) / 2, (frame.height() + side) / 2);
         try {
             PixelCopy.request(view, crop, bitmap, this::onPixelCopy, worker);
         } catch (RuntimeException e) {
-            fail(e);
+            if (++readFailures >= 15) fail(e);
+            else sampleSoon(FRAME_PERIOD);
         }
     }
 
@@ -211,7 +225,7 @@ final class BluetoothCameraPreview {
         try {
             if (result == PixelCopy.SUCCESS && !paused) {
                 readFailures = 0;
-                if (keyRequested.getAndSet(false)) {
+                if (keyRequested.getAndSet(false) || sequence == 1 || sequence == 4) {
                     Bundle request = new Bundle();
                     request.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
                     encoder.setParameters(request);
@@ -229,10 +243,28 @@ final class BluetoothCameraPreview {
         }
     }
 
+    static byte[] prependParameterSetsIfNeeded(byte[] frame, byte[] parameterSets) {
+        if (frame == null || parameterSets == null || parameterSets.length == 0) return frame;
+        if (startsWithSpsNal(frame)) return frame;
+        return append(parameterSets, frame);
+    }
+
+    private static boolean startsWithSpsNal(byte[] data) {
+        if (data.length >= 5 && data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 1) {
+            return (data[4] & 0x1F) == 7;
+        }
+        if (data.length >= 4 && data[0] == 0 && data[1] == 0 && data[2] == 1) {
+            return (data[3] & 0x1F) == 7;
+        }
+        return false;
+    }
+
     private void drain() throws IOException {
         var info = new MediaCodec.BufferInfo();
+        boolean firstDequeue = true;
         while (!closed.get() && !paused) {
-            int index = encoder.dequeueOutputBuffer(info, 0);
+            int index = encoder.dequeueOutputBuffer(info, firstDequeue ? 10_000 : 0);
+            firstDequeue = false;
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 MediaFormat format = encoder.getOutputFormat();
                 parameterSets = append(bufferBytes(format.getByteBuffer("csd-0")), bufferBytes(format.getByteBuffer("csd-1")));
@@ -251,11 +283,12 @@ final class BluetoothCameraPreview {
                 }
                 boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                 if (firstPts < 0 && !key) continue;
-                if (key && parameterSets.length > 0) data = append(parameterSets, data);
+                if (key) data = prependParameterSetsIfNeeded(data, parameterSets);
                 long timestamp = firstPts < 0 ? 0 : Math.max(1, info.presentationTimeUs - firstPts);
                 if (closed.get() || paused) return;
                 video.write(CameraPreviewWire.frameHeader(data, key, timestamp, sequence++));
                 video.write(data);
+                video.flush();
                 if (firstPts < 0) {
                     firstPts = info.presentationTimeUs;
                     main.removeCallbacks(startupTimeout);

@@ -25,10 +25,19 @@ final class MessagesBridge {
     private static final String DEFAULT_SMS_REQUEST =
         "com.samsung.android.companionapps.message.communication.datamodel.DefaultSmsApplicationRequest";
     private static final String XIAOMI_MESSAGES = "com.android.mms";
+    static final long INITIAL_SMS_BACKFILL_MS = 7L * 24 * 60 * 60 * 1000L;
+    private static final String ACTION_ATTACHED = "com.samsung.wearos.message.ATTACHED";
     private static volatile Runnable watchRefresh;
 
     static boolean shouldProtectWatchMessagesApp(boolean nonSamsungHost, boolean smsEnabled) {
         return nonSamsungHost || smsEnabled;
+    }
+
+    static long resolveInitialSyncTime(long storedTime, long nowMs, boolean hasSyncedBefore) {
+        if (hasSyncedBefore) return storedTime;
+        long cutoff = Math.max(0L, nowMs - INITIAL_SMS_BACKFILL_MS);
+        if (storedTime <= 0L || storedTime > cutoff) return cutoff;
+        return storedTime;
     }
 
     static void patchDefaultSmsRequestJson(JSONObject json, boolean ready) {
@@ -132,10 +141,18 @@ final class MessagesBridge {
                 .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
             Class<?> syncPref = Reflect.type(loader,
                 "com.samsung.android.companionapps.message.sync.WatchSyncPreference");
+            Method hasLastSmsSyncTime = Reflect.method(syncPref, "hasLastSmsSyncTime");
             module.hook(Reflect.method(syncPref, "isMessageWatchInstalled"))
                 .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
             module.hook(Reflect.method(syncPref, "isMessageAppEnabled"))
                 .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+            WatchModule.safely("backfill initial watch SMS sync cutoff", () ->
+                module.hook(Reflect.method(syncPref, "getMessageSyncTime", long.class)).intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (!(result instanceof Long stored) || !nativeReady(context, prefs)) return result;
+                    boolean syncedBefore = Boolean.TRUE.equals(hasLastSmsSyncTime.invoke(chain.getThisObject()));
+                    return resolveInitialSyncTime(stored, System.currentTimeMillis(), syncedBefore);
+                }));
         });
         // Samsung asks for sim_slot, reserved, and Samsung-only WHERE columns Xiaomi's provider does not have.
         // Rewrite the WHERE clause and query the columns Xiaomi has, then fill in missing columns in the cursor.
@@ -193,7 +210,9 @@ final class MessagesBridge {
                             });
                             if (syncReady) {
                                 WatchModule.safely("trigger watch SMS sync", () -> {
-                                    Intent syncIntent = new Intent("com.samsung.wearos.message.RE_SYNC_REQUEST")
+                                    // ACTION_ATTACHED uses syncReason 2, which runs immediately even
+                                    // while the phone screen is unlocked and whenPhoneNotInUse is true.
+                                    Intent syncIntent = new Intent(ACTION_ATTACHED)
                                         .putExtra("deviceId", nodeId)
                                         .putExtra("noDelay", true);
                                     postSync.invoke(null, syncIntent);

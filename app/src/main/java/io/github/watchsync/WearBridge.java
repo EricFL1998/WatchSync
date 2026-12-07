@@ -890,15 +890,27 @@ final class WearBridge {
         long now = SystemClock.elapsedRealtimeNanos();
         boolean fresh = preview ? issued > 0 && now >= issued && now - issued <= 8_000_000_000L
             : CameraProbe.freshShutter(issued, 0, now);
-        if (!on(preview ? Config.CAMERA_PREVIEW : Config.CAMERA_OPEN) || support == null || !support.getBoolean("available")
-                || !fresh || now - lastCameraLaunch < 2_000_000_000L
+        boolean allowed = preview ? (on(Config.CAMERA_PREVIEW) || on(Config.CAMERA_OPEN)) : on(Config.CAMERA_OPEN);
+        if (!allowed || support == null || !support.getBoolean("available")
+                || !fresh || now - lastCameraLaunch < 1_000_000_000L
                 || !CameraShutterBridge.canUseCameraNow(context)) return;
         lastCameraLaunch = now;
-        Intent intent = new Intent(Intent.ACTION_MAIN)
+        Intent intent = new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
             .setClassName(Config.CAMERA, "com.android.camera.Camera")
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        context.startActivity(intent);
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        if (context.getPackageManager().resolveActivity(intent, 0) == null) {
+            intent = new Intent(Intent.ACTION_MAIN)
+                .setClassName(Config.CAMERA, "com.android.camera.Camera")
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        }
+        try {
+            context.startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.w("WatchSync", "Unable to open Xiaomi Camera directly", e);
+        }
     }
 
     private boolean hasCameraCapability(String source) throws Exception {

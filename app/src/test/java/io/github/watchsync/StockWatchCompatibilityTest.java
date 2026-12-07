@@ -189,6 +189,20 @@ public class StockWatchCompatibilityTest {
         assertTrue(MessagesBridge.shouldProtectWatchMessagesApp(false, true));
         assertFalse(MessagesBridge.shouldProtectWatchMessagesApp(false, false));
 
+        long now = 1_796_600_000_000L;
+        long sevenDaysAgo = now - MessagesBridge.INITIAL_SMS_BACKFILL_MS;
+        assertEquals(sevenDaysAgo, MessagesBridge.resolveInitialSyncTime(now - 60_000L, now, false));
+        assertEquals(sevenDaysAgo, MessagesBridge.resolveInitialSyncTime(0L, now, false));
+        assertEquals(sevenDaysAgo - 86_400_000L,
+            MessagesBridge.resolveInitialSyncTime(sevenDaysAgo - 86_400_000L, now, false));
+        assertEquals(now - 60_000L, MessagesBridge.resolveInitialSyncTime(now - 60_000L, now, true));
+
+        assertFalse(StockWatchCamera.shouldRestartStaleSession("request-camera-start", "", 500L));
+        assertTrue(StockWatchCamera.shouldRestartStaleSession("request-camera-start", "", 3_000L));
+        assertFalse(StockWatchCamera.shouldRestartStaleSession("request-camera-start", "streaming", 10_000L));
+        assertFalse(StockWatchCamera.shouldRestartStaleSession("notify-app-version", "", 500L));
+        assertTrue(StockWatchCamera.shouldRestartStaleSession("notify-app-version", "streaming", 4_000L));
+
         var data = new java.util.HashMap<Object, Object>();
         data.put("vender", "Xiaomi");
         data.put("csc", "null");

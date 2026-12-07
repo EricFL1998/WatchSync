@@ -30,8 +30,12 @@ final class CameraShutterBridge {
     private final Field gpuPreview;
     private final Field directPreview;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable retryPreview = () -> WatchModule.safely("wait for Xiaomi Camera preview", this::updatePreview);
     private WeakReference<Activity> focusedCamera = new WeakReference<>(null);
+    private boolean cameraResumed;
+    private final Runnable retryPreview = () -> WatchModule.safely("wait for Xiaomi Camera preview", this::updatePreview);
+    private final Runnable delayedClosePreview = () -> WatchModule.safely("close Xiaomi Camera preview after pause", () -> {
+        if (!cameraResumed) closePreview();
+    });
     private long focusedSince;
     private long lastShutterAttempt;
     private boolean observerRegistered;
@@ -47,9 +51,42 @@ final class CameraShutterBridge {
         var bridge = new CameraShutterBridge(loader, camera, app, prefs);
         owner.hook(Reflect.method(camera, "onWindowFocusChanged", boolean.class)).intercept(chain -> {
             Object result = chain.proceed();
-            WatchModule.safely("track Xiaomi Camera focus", () ->
-                bridge.onFocus((Activity) chain.getThisObject(), (Boolean) chain.getArg(0)));
+            if (camera.isInstance(chain.getThisObject())) {
+                WatchModule.safely("track Xiaomi Camera focus", () ->
+                    bridge.onFocus((Activity) chain.getThisObject(), (Boolean) chain.getArg(0)));
+            }
             return result;
+        });
+        WatchModule.safely("track Xiaomi Camera lifecycle", () -> {
+            owner.hook(Reflect.method(camera, "onResume")).intercept(chain -> {
+                Object result = chain.proceed();
+                if (camera.isInstance(chain.getThisObject())) {
+                    WatchModule.safely("track Xiaomi Camera resume", () ->
+                        bridge.onResume((Activity) chain.getThisObject()));
+                }
+                return result;
+            });
+            owner.hook(Reflect.method(camera, "onPause")).intercept(chain -> {
+                if (camera.isInstance(chain.getThisObject())) {
+                    WatchModule.safely("track Xiaomi Camera pause", () ->
+                        bridge.onPause((Activity) chain.getThisObject()));
+                }
+                return chain.proceed();
+            });
+            owner.hook(Reflect.method(camera, "onStop")).intercept(chain -> {
+                if (camera.isInstance(chain.getThisObject())) {
+                    WatchModule.safely("track Xiaomi Camera stop", () ->
+                        bridge.onStop((Activity) chain.getThisObject()));
+                }
+                return chain.proceed();
+            });
+            owner.hook(Reflect.method(camera, "onDestroy")).intercept(chain -> {
+                if (camera.isInstance(chain.getThisObject())) {
+                    WatchModule.safely("track Xiaomi Camera destroy", () ->
+                        bridge.onStop((Activity) chain.getThisObject()));
+                }
+                return chain.proceed();
+            });
         });
         WatchModule.safely("Xiaomi Camera photo result", () ->
             owner.hook(Reflect.method(bridge.photoModule, "onPictureTakenFinished",
@@ -76,16 +113,43 @@ final class CameraShutterBridge {
         directPreview = Reflect.field(camera, "y0");
     }
 
+    private void onResume(Activity camera) {
+        main.removeCallbacks(delayedClosePreview);
+        focusedCamera = new WeakReference<>(camera);
+        cameraResumed = true;
+        if (focusedSince == 0L) focusedSince = SystemClock.elapsedRealtimeNanos();
+        ensureObserverAndStart();
+    }
+
+    private void onPause(Activity camera) {
+        if (focusedCamera.get() != camera) return;
+        cameraResumed = false;
+        main.removeCallbacks(delayedClosePreview);
+        main.postDelayed(delayedClosePreview, 600);
+    }
+
+    private void onStop(Activity camera) {
+        if (focusedCamera.get() != camera) return;
+        cameraResumed = false;
+        main.removeCallbacks(delayedClosePreview);
+        focusedCamera.clear();
+        closePreview();
+    }
+
     private void onFocus(Activity camera, boolean hasFocus) {
         if (!hasFocus) {
-            if (focusedCamera.get() == camera) {
-                focusedCamera.clear();
-                closePreview();
-            }
+            // Do not tear down Bluetooth preview on transient focus loss (toasts, HUD, camera overlays).
+            // Preview stops cleanly on onPause (after a brief grace period) or onStop/onDestroy.
             return;
         }
+        main.removeCallbacks(delayedClosePreview);
         focusedCamera = new WeakReference<>(camera);
+        cameraResumed = true;
         focusedSince = SystemClock.elapsedRealtimeNanos();
+        ensureObserverAndStart();
+    }
+
+    private void ensureObserverAndStart() {
         if (!observerRegistered && (Config.enabled(prefs, Config.CAMERA_SHUTTER, false)
                 || Config.enabled(prefs, Config.CAMERA_PREVIEW, false))) {
             var observer = ClockBridge.observe(() ->
@@ -122,7 +186,7 @@ final class CameraShutterBridge {
 
         Object module;
         try {
-            module = activePhotoModule();
+            module = activePhotoModule(true);
             if (module == null || (previewStreaming && (preview == null || !preview.canCapture()
                     || pendingPhotoModule != null
                     || Boolean.TRUE.equals(Reflect.invoke(module, "isDoingAction", new Class<?>[0]))))) {
@@ -156,10 +220,10 @@ final class CameraShutterBridge {
         }
     }
 
-    private Object activePhotoModule() throws Exception {
+    private Object activePhotoModule(boolean requireWindowFocus) throws Exception {
         Activity camera = focusedCamera.get();
-        if (camera == null || !camera.hasWindowFocus() || !canUseCameraNow(camera)
-                || camera.isFinishing() || camera.isDestroyed()) return null;
+        if (camera == null || !cameraResumed || (requireWindowFocus && !camera.hasWindowFocus())
+                || !canUseCameraNow(camera) || camera.isFinishing() || camera.isDestroyed()) return null;
         Intent launch = camera.getIntent();
         String action = launch == null ? null : launch.getAction();
         if (!Intent.ACTION_MAIN.equals(action) && !MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA.equals(action)) return null;
@@ -170,7 +234,7 @@ final class CameraShutterBridge {
 
     private SurfaceView previewSource() throws Exception {
         if (!Config.enabled(prefs, Config.CAMERA_PREVIEW, false) || !BluetoothCameraPreview.bluetoothAllowed(app)
-                || activePhotoModule() == null) return null;
+                || activePhotoModule(false) == null) return null;
         Activity camera = focusedCamera.get();
         Object parent = previewParent.get(camera);
         if (!(parent instanceof android.view.View view)) return null;
@@ -193,8 +257,8 @@ final class CameraShutterBridge {
         closePreview();
         if (token == 0 || !BluetoothCameraPreview.bluetoothAllowed(app)) return;
         long age = SystemClock.elapsedRealtime() - request.getLong("received");
-        if (age < 0 || age > 10_000) return;
-        if (focusedCamera.get() == null) return;
+        if (age < 0 || age > 20_000) return;
+        if (focusedCamera.get() == null || !cameraResumed) return;
         if (previewSource() == null) {
             main.postDelayed(retryPreview, 140);
             return;
@@ -219,7 +283,7 @@ final class CameraShutterBridge {
         result.putLong("session", token);
         result.putString("phase", phase);
         WatchModule.safely("read current camera lens", () -> {
-            Object module = activePhotoModule();
+            Object module = activePhotoModule(false);
             if (module != null) {
                 Object manager = Reflect.invoke(module, "getCameraManager", new Class<?>[0]);
                 result.putBoolean("front", (Boolean) Reflect.invoke(manager, "b0", new Class<?>[0]));

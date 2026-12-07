@@ -43,4 +43,16 @@ public class CameraPreviewWireTest {
         header[6] = 0;
         assertThrows(EOFException.class, () -> CameraPreviewWire.readControl(new DataInputStream(new ByteArrayInputStream(header))));
     }
+
+    @Test public void prependsParameterSetsOnlyWhenKeyframeLacksAnnexBSps() {
+        byte[] spsPps = {0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, (byte) 0xce};
+        byte[] idrOnly = {0, 0, 0, 1, 0x65, (byte) 0x88};
+        byte[] combined = BluetoothCameraPreview.prependParameterSetsIfNeeded(idrOnly, spsPps);
+        assertEquals(spsPps.length + idrOnly.length, combined.length);
+        assertEquals(0x67, combined[4]);
+        assertEquals(0x65, combined[spsPps.length + 4]);
+
+        byte[] alreadyHasSps = {0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x65, (byte) 0x88};
+        assertSame(alreadyHasSps, BluetoothCameraPreview.prependParameterSetsIfNeeded(alreadyHasSps, spsPps));
+    }
 }

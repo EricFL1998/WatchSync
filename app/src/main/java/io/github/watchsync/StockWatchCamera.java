@@ -41,10 +41,12 @@ final class StockWatchCamera {
     private long offeredAt;
     private boolean btRequested;
     private boolean openRequested;
+    private final Set<String> btCapableNodes = new HashSet<>();
     private String node;
     private long session;
     private long startedAt;
     private String phase = "";
+    private Boolean lastFront;
     private int lastCaptureSerial;
     private boolean paused;
     private boolean cameraStartedSent;
@@ -311,14 +313,33 @@ final class StockWatchCamera {
         return true;
     }
 
+    static boolean shouldRestartStaleSession(String command, String phase, long elapsedMs) {
+        if ("notify-app-version".equals(command)) {
+            return elapsedMs > 3_000L;
+        }
+        if ("request-camera-start".equals(command) || "notify-camera-controller-app-launched".equals(command)) {
+            return !"streaming".equals(phase) && elapsedMs > 2_500L;
+        }
+        return false;
+    }
+
     private void receive(String source, String command, String value, long issued) throws Exception {
         if (!enabled()) return;
         if (source.equals(node) && session != 0) {
+            long elapsed = SystemClock.elapsedRealtime() - startedAt;
             switch (command) {
                 case "notify-app-version" -> {
-                    if (SystemClock.elapsedRealtime() - startedAt > 3_000) {
+                    if (shouldRestartStaleSession(command, phase, elapsed)) {
                         stop(false);
                         offeredBy = null;
+                    }
+                }
+                case "request-camera-start", "notify-camera-controller-app-launched" -> {
+                    if (shouldRestartStaleSession(command, phase, elapsed)) {
+                        stop(false);
+                    } else {
+                        if ("streaming".equals(phase)) publishCurrentState();
+                        return;
                     }
                 }
                 case CameraProbe.SHUTTER -> {
@@ -347,11 +368,16 @@ final class StockWatchCamera {
         if (!source.equals(offeredBy) || now - offeredAt > 12_000) {
             offeredBy = source;
             offeredAt = now;
-            btRequested = false;
+            // Keep BT preference across "Reopen" clicks where the watch only sends request-camera-start.
+            btRequested = btCapableNodes.contains(source) || source.equals(lastAdvertisedNode)
+                || source.equals(advertisement.getString("node", null));
             openRequested = false;
         }
         switch (command) {
-            case "notify-camera-controller-mirroring-type" -> btRequested = "bt".equals(new JSONObject(value).optString("mirroringType"));
+            case "notify-camera-controller-mirroring-type" -> {
+                btRequested = "bt".equals(new JSONObject(value).optString("mirroringType"));
+                if (btRequested) btCapableNodes.add(source);
+            }
             case "notify-camera-controller-app-launched", "request-camera-start" -> openRequested = true;
             case "request-wfd-on" -> { reportStartUnavailable(source, "failed"); return; }
             default -> { return; }
@@ -381,6 +407,7 @@ final class StockWatchCamera {
         session = SystemClock.elapsedRealtimeNanos();
         startedAt = SystemClock.elapsedRealtime();
         phase = "";
+        lastFront = null;
         paused = false;
         lastCaptureSerial = 0;
         cameraStartedSent = false;
@@ -388,23 +415,25 @@ final class StockWatchCamera {
         request.putLong("session", session);
         request.putString("address", address);
         long token = session;
-        executor.schedule(() -> safe(() -> {
+        SyncProvider.call(context, "camera_preview_start", null, request);
+        wear.status("camera_preview", "waiting");
+        Runnable autoLaunchCamera = () -> safe(() -> {
             if (session == token && phase.isEmpty()) {
                 Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
                 if (state != null && state.getLong("session") == token && state.getString("phase", "").isEmpty()) {
                     wear.openXiaomiCamera(issued, true);
                 }
             }
-        }), 850, TimeUnit.MILLISECONDS);
+        });
+        executor.schedule(autoLaunchCamera, 200, TimeUnit.MILLISECONDS);
+        executor.schedule(autoLaunchCamera, 1200, TimeUnit.MILLISECONDS);
         executor.schedule(() -> safe(() -> {
             if (session == token && !"streaming".equals(phase)) {
                 wear.status("camera_preview", "failed");
                 stop(true);
             }
-        }), 22, TimeUnit.SECONDS);
-        SyncProvider.call(context, "camera_preview_start", null, request);
-        wear.status("camera_preview", "waiting");
-        executor.schedule(() -> pollState(token), 200, TimeUnit.MILLISECONDS);
+        }), 25, TimeUnit.SECONDS);
+        executor.schedule(() -> pollState(token), 100, TimeUnit.MILLISECONDS);
     }
 
     private void reportStartUnavailable(String target, String status) throws Exception {
@@ -427,7 +456,7 @@ final class StockWatchCamera {
         publishStateWithRetry(token, 0);
         // Android can defer ContentObserver callbacks while Galaxy Wearable is in the background.
         if (session == token) {
-            int delay = "streaming".equals(phase) ? 500 : 225;
+            int delay = "streaming".equals(phase) ? 500 : 100;
             executor.schedule(() -> pollState(token), delay, TimeUnit.MILLISECONDS);
         }
     }
@@ -472,6 +501,11 @@ final class StockWatchCamera {
             }
             phase = next;
         }
+        boolean front = state.getBoolean("front");
+        if ("streaming".equals(phase) && lastFront != null && lastFront != front) {
+            publishCurrentState();
+        }
+        lastFront = front;
         int serial = state.getInt("capture_serial");
         if (serial > lastCaptureSerial) {
             send(node, state.getBoolean("capture") ? "on-picture-taken" : "on-cancel-capture", "");
