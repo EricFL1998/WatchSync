@@ -266,7 +266,11 @@ final class StockWatchCamera {
         String target = selectAdvertiseTarget(connected,
             wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY),
             wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
-        if (target == null) return;
+        if (target == null) {
+            DiagnosticLog.camera("advertise_wait", "no eligible connected watch");
+            return;
+        }
+        DiagnosticLog.camera("advertise", "enable controller and send phone version");
         if (session != 0 && !target.equals(node)) stop(true);
         ShmCompat.refreshPluginCapability();
         String discoveredClass = discoverWatchAppClassName(context, WATCH_CAMERA_PACKAGE);
@@ -314,6 +318,7 @@ final class StockWatchCamera {
         long issued = SystemClock.elapsedRealtimeNanos();
         String value = packet.optString("value");
         executor.execute(() -> safe(() -> receive(source, command, value, issued)));
+        DiagnosticLog.camera("command", command);
         return true;
     }
 
@@ -355,6 +360,7 @@ final class StockWatchCamera {
                 case CameraProbe.SHUTTER -> {
                     if (!paused && "streaming".equals(phase)
                             && CameraProbe.freshShutter(issued, 0, SystemClock.elapsedRealtimeNanos())) {
+                        DiagnosticLog.camera("shutter", "request");
                         Bundle request = new Bundle();
                         request.putLong("issued", issued);
                         request.putLong("session", session);
@@ -414,18 +420,22 @@ final class StockWatchCamera {
 
     private void start(String source, long issued) throws Exception {
         if (!phoneReady()) {
+            DiagnosticLog.camera("start_unavailable", "phone preview or permission not ready");
             reportStartUnavailable(source, "failed");
             return;
         }
         if (!CameraShutterBridge.canUseCameraNow(context)) {
+            DiagnosticLog.camera("start_unavailable", "phone locked or display off");
             reportStartUnavailable(source, "failed");
             return;
         }
         String address = wear.cameraWatchAddress(source);
         if (!isBonded(address)) {
+            DiagnosticLog.camera("start_unavailable", "watch not bonded or nearby permission missing");
             reportStartUnavailable(source, "pairing");
             return;
         }
+        DiagnosticLog.camera("start", "session accepted");
         if (session != 0) stop(true);
         lastEndedNode = null;
         lastEndedSession = 0L;
@@ -507,6 +517,7 @@ final class StockWatchCamera {
         }
         String next = state.getString("phase", "");
         if (!phase.equals(next)) {
+            DiagnosticLog.camera("phase", phase + " -> " + next);
             if (!cameraStartedSent && ("ready".equals(next) || "streaming".equals(next))) {
                 send(node, "on-camera-started", "");
                 cameraStartedSent = true;
@@ -535,6 +546,7 @@ final class StockWatchCamera {
         lastFront = front;
         int serial = state.getInt("capture_serial");
         if (serial > lastCaptureSerial) {
+            DiagnosticLog.camera("shutter_result", state.getBoolean("capture") ? "captured" : "cancelled");
             send(node, state.getBoolean("capture") ? "on-picture-taken" : "on-cancel-capture", "");
             lastCaptureSerial = serial;
         }
@@ -556,6 +568,7 @@ final class StockWatchCamera {
     }
 
     private void stop(boolean tellWatch, boolean closeCamera) throws Exception {
+        DiagnosticLog.camera("stop", closeCamera ? "watch requested camera close" : "session closed");
         String target = node;
         long ended = session;
         Bundle request = new Bundle();

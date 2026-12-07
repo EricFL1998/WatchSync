@@ -101,6 +101,7 @@ public final class WatchModule extends XposedModule {
     }
 
     private void installSamsungHealthTweaks(ClassLoader loader, Context context, SharedPreferences prefs) {
+        DiagnosticLog.init(context);
         if (samsungHealthTweaksHooked) return;
         samsungHealthTweaksHooked = true;
         installFeature("Samsung Health developer mode", () -> SamsungHealthDevMode.install(this, loader, prefs));
@@ -136,6 +137,7 @@ public final class WatchModule extends XposedModule {
     }
 
     private void initialize(Context app, String pkg, ClassLoader loader, SharedPreferences prefs) {
+        DiagnosticLog.init(app);
         var info = Config.info(app, pkg);
         if (HyperModesSource.PACKAGE.equals(pkg)) {
             if (Config.trustedForSync(info, HyperModesSource.PACKAGE)) {
@@ -533,15 +535,21 @@ public final class WatchModule extends XposedModule {
     private void installFeature(String name, Checked action) {
         try {
             action.run();
+            DiagnosticLog.module(processName, name, true, null);
             log(Log.INFO, TAG, processName + ": " + name + " installed");
         } catch (Exception | LinkageError e) {
+            DiagnosticLog.module(processName, name, false, e);
             log(Log.WARN, TAG, processName + ": " + name + " unavailable (" + e.getClass().getSimpleName() + ")");
         }
     }
 
     static void safely(String name, Checked action) {
         try { action.run(); }
-        catch (Exception | LinkageError e) { Log.w(TAG, name, e); }
+        catch (Exception | LinkageError e) {
+            if (name.contains("camera") || name.contains("Camera")) DiagnosticLog.cameraError(name, e);
+            else if (name.contains("Health") || name.contains("health")) DiagnosticLog.healthError(name, e);
+            Log.w(TAG, name, e);
+        }
     }
 
     interface Checked { void run() throws Exception; }

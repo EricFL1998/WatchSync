@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.70.0**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.71.0**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -40,6 +40,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 | 允许手表修改待办 | 独立选择是否允许从手表创建、编辑、完成和删除关联的简单待办。 |
 | 导入手表录音 | 三星插件完成原生传输后，将录音添加到小米录音机。 |
 | SHM 兼容 | 将参考 SHM Unlocker 1.1.0 的应用内兼容行为接入 API 102。使用三星原签名应用，启用相应作用域后重启。一次启用一个 SHM 模块。 |
+| 诊断日志 | 在状态页查看相机控制和三星健康增强最近 400 条连接、操作与异常事件，可按分类筛选、复制、导出或清空。标识信息会脱敏，不记录照片、短信、账号或健康数据正文。 |
 
 联系人、通话、三星天气、照片、音乐和原生录音传输可继续通过 Galaxy Wearable 使用，具体可用性取决于固件、地区和权限。持续运行的计时器、完整睡眠模式回写、RCS 和跨设备通话接力仍需适配或验证。
 
@@ -153,7 +154,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.19.8 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.71.0 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
 
 - [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

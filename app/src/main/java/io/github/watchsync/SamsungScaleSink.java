@@ -28,20 +28,21 @@ final class SamsungScaleSink {
     private final Class<?> filterType;
     private final Method read, insert, status, count, storeReady, getNumber, getText;
     private final Method filterLower, filterUpper, filterAnd;
+    private final boolean readNeedsStatus;
     private boolean observing;
 
     private SamsungScaleSink(Context app, ClassLoader loader, SharedPreferences options) throws Exception {
         this.app = app;
         this.options = options;
-        Class<?> client = Reflect.type(loader, "n46");
         Class<?> result = Reflect.type(loader, API + "HealthResultHolder$BaseResult");
         Class<?> readRequest = Reflect.type(loader, RESOLVER + "ReadRequest");
         Class<?> insertRequest = Reflect.type(loader, RESOLVER + "InsertRequest");
         weightData = Reflect.type(loader, "com.samsung.android.app.shealth.tracker.weight.data.WeightData").getConstructor();
         readBuilder = Reflect.type(loader, RESOLVER + "ReadRequest$Builder").getConstructor();
         insertBuilder = Reflect.type(loader, RESOLVER + "InsertRequest$Builder").getConstructor();
-        read = Reflect.method(client, "f", readRequest, String.class);
-        insert = Reflect.method(client, "e", insertRequest);
+        read = SamsungHealthClient.read(loader, readRequest);
+        readNeedsStatus = SamsungHealthClient.needsStatus(read);
+        insert = SamsungHealthClient.insert(loader, insertRequest);
         status = Reflect.method(result, "getStatus");
         count = Reflect.method(result, "getCount");
         storeReady = Reflect.method(Reflect.type(loader, "com.samsung.android.app.shealth.data.f"), "e");
@@ -141,7 +142,8 @@ final class SamsungScaleSink {
         Object result = read.invoke(null, Reflect.invoke(query, "build", NONE), "WatchSync");
         if (!(result instanceof AutoCloseable closeable)) throw new IllegalStateException("Weight history unavailable");
         try (closeable) {
-            if (!Integer.valueOf(1).equals(status.invoke(result)) || !(result instanceof Iterable<?> rows)) {
+            if (readNeedsStatus && !Integer.valueOf(1).equals(status.invoke(result))
+                    || !(result instanceof Iterable<?> rows)) {
                 throw new IllegalStateException("Weight history cannot be verified");
             }
             boolean found = false;

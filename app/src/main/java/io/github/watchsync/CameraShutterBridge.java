@@ -146,6 +146,7 @@ final class CameraShutterBridge {
 
     private void recordCameraLaunch(Activity camera, Intent intent, boolean alreadyResumed) {
         long session = intent == null ? 0L : intent.getLongExtra(EXTRA_WATCH_SESSION, 0L);
+        if (session != 0L) DiagnosticLog.camera("camera_launch", "watch-linked camera intent");
         boolean sameWatchCamera = watchOpenedCamera.get() == camera;
         long resolved = resolveWatchOpenedSession(watchOpenedSession, sameWatchCamera, session, alreadyResumed);
         if (resolved == 0L) {
@@ -321,6 +322,7 @@ final class CameraShutterBridge {
         }
         Bundle request = SyncProvider.call(app, "camera_preview_request", null, null);
         if (request != null && isWatchCameraClose(watchOpenedSession, request.getLong("closed_session"))) {
+            DiagnosticLog.camera("camera_close", "closing watch-linked camera");
             Activity camera = watchOpenedCamera.get();
             watchOpenedCamera.clear();
             watchOpenedSession = 0L;

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.70.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.71.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -40,6 +40,7 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | Allow watch to-dos to change Notes | Separate opt-in for creating, editing, completing and deleting linked simple to-dos. |
 | Import watch recordings | Uses Xiaomi Recorder’s library after the Samsung plugin finishes a stock watch recording transfer. |
 | SHM compatibility | Ports the app-scoped behavior of the supplied SHM Unlocker 1.1.0 to API 102. Use original Samsung-signed apps. Enable their scopes and restart them after changes. Use one SHM module at a time. |
+| Diagnostics | Status → Diagnostics shows the latest 400 camera and Samsung Health events with category filters, copy, export and clear. Identifiers are redacted; photos, messages, accounts and health record contents are not logged. |
 
 ## Galaxy Watch coverage
 
@@ -104,7 +105,7 @@ The beta reads the active Xiaomi preview surface and sends its centre crop as 64
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.19.8 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.71.0 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

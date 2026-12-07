@@ -111,9 +111,11 @@ final class BluetoothCameraPreview {
         if (closed.get()) return;
         try {
             if (bondedDevice() == null) {
+                DiagnosticLog.cameraError("bluetooth_prepare", new IOException("Watch not bonded or permission unavailable"));
                 finish("failed");
                 return;
             }
+            DiagnosticLog.camera("bluetooth_prepare", "configure encoder");
             configureEncoder(false);
             bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
             signal("ready");
@@ -181,6 +183,7 @@ final class BluetoothCameraPreview {
             connectSocket(peer, CameraPreviewWire.CONTROL, true);
             connectSocket(peer, CameraPreviewWire.MEDIA, false);
             if (closed.get()) return;
+            DiagnosticLog.camera("bluetooth_connected", "control and media sockets connected");
             video = media.getOutputStream();
             new Thread(this::readControl, "Watch7 camera control").start();
             sampleSoon(0);
@@ -388,6 +391,7 @@ final class BluetoothCameraPreview {
                 if (firstPts < 0) {
                     firstPts = info.presentationTimeUs;
                     main.removeCallbacks(startupTimeout);
+                    DiagnosticLog.camera("streaming", "first encoded frame sent");
                     signal("streaming");
                 }
             } finally {
@@ -419,7 +423,10 @@ final class BluetoothCameraPreview {
     void close() { finish("closed"); }
 
     private void fail(Exception error) {
-        if (!closed.get()) Log.w("WatchSync", "Watch7 camera preview failed", error);
+        if (!closed.get()) {
+            DiagnosticLog.cameraError("preview_failed", error);
+            Log.w("WatchSync", "Watch7 camera preview failed", error);
+        }
         finish("failed");
     }
 

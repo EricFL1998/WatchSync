@@ -64,6 +64,7 @@ public final class SyncProvider extends ContentProvider {
 
     @Override public boolean onCreate() {
         context = getContext();
+        DiagnosticLog.init(context);
         try { BridgeAccess.grant(context); } catch (RuntimeException ignored) { }
         state = context.getSharedPreferences("bridge_state", Context.MODE_PRIVATE);
         recordings = new RecordingQueue(context);
@@ -181,6 +182,7 @@ public final class SyncProvider extends ContentProvider {
             boolean camera = Config.CAMERA.equals(caller) && Config.trustedForSync(info, Config.CAMERA);
             boolean notes = Config.NOTES_APP.equals(caller) && Config.trustedForSync(info, Config.NOTES_APP);
             boolean recorder = Config.RECORDER_APP.equals(caller) && Config.trustedForSync(info, Config.RECORDER_APP);
+            boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(caller) && Config.trustedForSync(info, Config.SAMSUNG_HEALTH);
             boolean xiaomiBluetooth = Config.XIAOMI_BLUETOOTH.equals(caller)
                 && Config.trustedForSync(info, Config.XIAOMI_BLUETOOTH);
             switch (method) {
@@ -429,6 +431,15 @@ public final class SyncProvider extends ContentProvider {
                     result.putLong("issued", request.issued());
                     result.putLong("session", request.session());
                     return result;
+                }
+                case "diagnostic_append" -> {
+                    require(own || plugin || camera || samsungHealth);
+                    if (extras == null) throw new IllegalArgumentException("Missing diagnostic entry");
+                    try {
+                        DiagnosticLog.append(bounded(extras, "entry"));
+                    } catch (JSONException error) {
+                        throw new IllegalArgumentException("Invalid diagnostic entry", error);
+                    }
                 }
                 case "status" -> {
                     require(plugin || clock);

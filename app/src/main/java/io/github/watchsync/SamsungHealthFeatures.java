@@ -62,6 +62,9 @@ final class SamsungHealthFeatures {
     private SamsungHealthFeatures() { }
 
     static void install(WatchModule module, ClassLoader loader, Context context, SharedPreferences prefs) {
+        DiagnosticLog.health("feature_install", "watch trackers=" + watchTrackersEnabled(prefs)
+            + ", quarterly recap=" + quarterlyRecapEnabled(prefs)
+            + ", phone unlocks=" + phoneUnlocksEnabled(prefs));
         hookFeatureManager(module, loader, prefs);
         hookWatchCapabilities(module, loader, prefs);
         String sourceDir = context != null && context.getApplicationInfo() != null
@@ -314,7 +317,10 @@ final class SamsungHealthFeatures {
                         } catch (RuntimeException ignored) {
                         }
                         String override = stringFeatureOverride(key, phoneUnlocksEnabled(prefs), regionOn, country);
-                        if (override != null) return override;
+                        if (override != null) {
+                            DiagnosticLog.health("region_override", key + "=" + override);
+                            return override;
+                        }
                     }
                     return chain.proceed();
                 });
@@ -423,6 +429,7 @@ final class SamsungHealthFeatures {
             if (patched == null) return;
 
             nodeCapabilityField.set(node, patched);
+            DiagnosticLog.health("watch_capability", "tracker capability patched");
             if (nodeJsonField != null) {
                 Object nodeJson = nodeJsonField.get(node);
                 if (nodeJson instanceof JSONObject nodeJsonObj) {
@@ -439,7 +446,8 @@ final class SamsungHealthFeatures {
                     }
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable error) {
+            DiagnosticLog.healthError("watch_capability_patch", error);
         }
     }
 
@@ -477,6 +485,7 @@ final class SamsungHealthFeatures {
                         if (item instanceof String s) copy.add(s);
                     }
                     field.set(null, wrapAnimatedReportLanguages(copy, () -> quarterlyRecapEnabled(prefs)));
+                    DiagnosticLog.health("quarterly_recap", "language allowlist wrapped");
                     Log.i(TAG, "SamsungHealthFeatures: wrapped AnimatedReport language list on "
                         + owner + "." + field.getName());
                 }
@@ -495,6 +504,7 @@ final class SamsungHealthFeatures {
                 module.hook(method)
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(chain -> phoneUnlocksEnabled(prefs) ? Boolean.TRUE : chain.proceed());
+                DiagnosticLog.health("together_support", "support check hooked");
                 Log.i(TAG, "SamsungHealthFeatures: hooked Together support check " + ref);
             });
         }

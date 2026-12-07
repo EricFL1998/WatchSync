@@ -298,6 +298,7 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
         private final Class<?> filter, sort;
         private final Object ascending;
         private final Method invokeRead, resultStatus, text, number, storeReady, watchManager, watchIds;
+        private final boolean readNeedsStatus;
         private long scanDeadline;
         private boolean partial;
         private java.util.function.BooleanSupplier account;
@@ -312,8 +313,10 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
             Class<?> watchProfile = Reflect.type(loader, "com.samsung.android.app.shealth.wearable.device.e");
             watchManager = Reflect.method(watchProfile, "h");
             watchIds = Reflect.method(watchProfile, "g", Integer.class);
-            invokeRead = Reflect.method(Reflect.type(loader, "n46"), "f", request, String.class);
-            resultStatus = Reflect.method(Reflect.type(loader, API + "HealthResultHolder$BaseResult"), "getStatus");
+            invokeRead = SamsungHealthClient.read(loader, request);
+            readNeedsStatus = SamsungHealthClient.needsStatus(invokeRead);
+            resultStatus = readNeedsStatus
+                ? Reflect.method(Reflect.type(loader, API + "HealthResultHolder$BaseResult"), "getStatus") : null;
             Class<?> item = Reflect.type(loader, API + "HealthData");
             text = Reflect.method(item, "getString", String.class);
             number = Reflect.method(item, "get", String.class);
@@ -409,7 +412,8 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
             if (!(result instanceof AutoCloseable closeable)) throw new IllegalStateException("Samsung Health read unavailable");
             int count = 0;
             try (closeable) {
-                if (!Integer.valueOf(1).equals(resultStatus.invoke(result)) || !(result instanceof Iterable<?> rows)) {
+                if (readNeedsStatus && !Integer.valueOf(1).equals(resultStatus.invoke(result))
+                        || !(result instanceof Iterable<?> rows)) {
                     throw new IllegalStateException("Samsung Health read not available");
                 }
                 for (Object row : rows) {

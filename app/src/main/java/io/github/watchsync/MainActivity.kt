@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticLog.init(this)
         enableEdgeToEdge(
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
@@ -141,6 +142,10 @@ class MainActivity : ComponentActivity() {
                 onBack = { activeGuide = null },
                 onOpenPluginSettings = { openPluginSettings() },
             )
+            return
+        }
+        if (activeGuide == "diagnostics") {
+            DiagnosticLogScreen(onBack = { activeGuide = null })
             return
         }
         if (activeGuide == "camera") {
@@ -342,6 +347,11 @@ class MainActivity : ComponentActivity() {
                                 onClick = { openManager() },
                             )
                             ArrowPreference(
+                                title = getString(R.string.diagnostics),
+                                summary = getString(R.string.diagnostics_summary),
+                                onClick = { activeGuide = "diagnostics" },
+                            )
+                            ArrowPreference(
                                 title = getString(R.string.watch_plugin),
                                 summary = when {
                                     supported && watchScoped -> getString(R.string.version_scope, plugin?.versionName.orEmpty())
@@ -460,6 +470,20 @@ class MainActivity : ComponentActivity() {
                             val sleepFallbackAvailable = notificationsAvailable && clockScoped && clockSupported
                             val sleepAvailable = if (hyperModesInstalled) notificationsAvailable else sleepFallbackAvailable
                             val activity = this@MainActivity
+                            BasicComponent(
+                                title = getString(R.string.modes_setup_guide_title),
+                                summary = getString(R.string.modes_setup_guide_body),
+                            )
+                            ArrowPreference(
+                                title = getString(R.string.modes_setup_hypermodes_action),
+                                summary = getString(R.string.modes_setup_hypermodes_body),
+                                onClick = { activity.openRelease("https://github.com/EricFL1998/HyperModes/releases/latest") },
+                            )
+                            ArrowPreference(
+                                title = getString(R.string.modes_setup_sroutine_action),
+                                summary = getString(R.string.modes_setup_sroutine_body),
+                                onClick = { activity.openRelease("https://github.com/EricFL1998/SroutineSpoofer/releases/latest") },
+                            )
                             if (!hyperModesInstalled) {
                                 ArrowPreference(
                                     title = getString(R.string.install_hypermodes),
@@ -1407,6 +1431,120 @@ class MainActivity : ComponentActivity() {
             runtime.cameraTime, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
         )
         return getString(R.string.camera_probe_last, getString(stage), time)
+    }
+
+    @Composable
+    private fun DiagnosticLogScreen(onBack: () -> Unit) {
+        BackHandler(onBack = onBack)
+        var category by rememberSaveable { mutableStateOf<String?>(null) }
+        var refresh by remember { mutableStateOf(0) }
+        var entries by remember(category, refresh) {
+            mutableStateOf(DiagnosticLog.recent(category, 400).asReversed())
+        }
+        LaunchedEffect(category, refresh) {
+            while (true) {
+                delay(1000)
+                entries = withContext(Dispatchers.IO) { DiagnosticLog.recent(category, 400).asReversed() }
+            }
+        }
+        val colors = MiuixTheme.colorScheme
+        val background = watchGlassBackground()
+        val band = remember(background) { GlassTopAppBarDefaults.bandBrush(background) }
+        val scroll = MiuixScrollBehavior()
+        val backdrop = if (LocalView.current.isHardwareAccelerated && isRuntimeShaderSupported()) {
+            rememberLayerBackdrop(backgroundColor = background)
+        } else null
+        var notice by rememberSaveable { mutableStateOf<String?>(null) }
+        val listState = rememberLazyListState()
+        Scaffold(
+            containerColor = background,
+            topBar = {
+                GlassTopAppBar(
+                    title = getString(R.string.diagnostics),
+                    scrollBehavior = scroll,
+                    progressiveBlur = backdrop != null,
+                    backdrop = backdrop,
+                    bandBrush = band,
+                    navigationIcon = {
+                        Box(
+                            modifier = Modifier.padding(start = 8.dp).size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(role = Role.Button, onClickLabel = getString(R.string.diagnostics_back), onClick = onBack),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_back),
+                                contentDescription = getString(R.string.diagnostics_back),
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.onSurface,
+                            )
+                        }
+                    },
+                )
+            },
+        ) { insets ->
+            val direction = LocalLayoutDirection.current
+            LazyColumn(
+                modifier = Modifier.fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .watchGlassBackdrop(background)
+                    .padding(start = insets.calculateStartPadding(direction), end = insets.calculateEndPadding(direction))
+                    .nestedScroll(scroll.nestedScrollConnection),
+                state = listState,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(start = 18.dp, top = insets.calculateTopPadding() + 4.dp,
+                    end = 18.dp, bottom = insets.calculateBottomPadding() + 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item("filters") {
+                    SettingsGroup(getString(R.string.diagnostics_summary)) {
+                        listOf(null to R.string.diagnostics_all,
+                            DiagnosticLog.CAMERA to R.string.diagnostics_camera,
+                            DiagnosticLog.HEALTH to R.string.diagnostics_health).forEach { (key, label) ->
+                            ArrowPreference(
+                                title = getString(label),
+                                summary = if (category == key) getString(R.string.diagnostics_selected) else null,
+                                onClick = { category = key },
+                            )
+                        }
+                        ArrowPreference(title = getString(R.string.diagnostics_copy), onClick = {
+                            copyToClipboard("watch_sync_diagnostics", DiagnosticLog.exportText(category))
+                            notice = getString(R.string.diagnostics_copied)
+                        })
+                        ArrowPreference(title = getString(R.string.diagnostics_export), onClick = {
+                            val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, "Watch Sync diagnostics")
+                                .putExtra(Intent.EXTRA_TEXT, DiagnosticLog.exportText(category))
+                            openIntent(Intent.createChooser(intent, getString(R.string.diagnostics_export)))
+                        })
+                        ArrowPreference(title = getString(R.string.diagnostics_clear), onClick = {
+                            DiagnosticLog.clear()
+                            refresh++
+                            notice = getString(R.string.diagnostics_cleared)
+                        })
+                    }
+                }
+                if (notice != null) {
+                    item("notice") { BasicComponent(title = notice!!) }
+                }
+                if (entries.isEmpty()) {
+                    item("empty") { BasicComponent(title = getString(R.string.diagnostics_empty)) }
+                } else {
+                    items(entries.size, key = { index -> entries[index].optLong("time").toString() + index }) { index ->
+                        val entry = entries[index]
+                        val detail = buildString {
+                            append(entry.optString("event"))
+                            if (entry.optString("detail").isNotEmpty()) append("\n").append(entry.optString("detail"))
+                            if (entry.optString("error").isNotEmpty()) append("\n").append(entry.optString("error"))
+                        }
+                        SettingsGroup("${entry.optString("category")} · ${entry.optString("level")}") {
+                            BasicComponent(title = detail)
+                        }
+                    }
+                }
+                item("privacy") { BasicComponent(title = getString(R.string.diagnostics_privacy)) }
+            }
+        }
     }
 
     @Composable
