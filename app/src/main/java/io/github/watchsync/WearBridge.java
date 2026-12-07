@@ -82,7 +82,11 @@ final class WearBridge {
             if (Config.SyncCategory.CAMERA.key.equals(key) || Config.categoryOf(key) == Config.SyncCategory.CAMERA) {
                 stockCamera.refreshAdvertisement();
             }
-            else if (Config.WEATHER.equals(key) || Config.SyncCategory.SYSTEM_APPS.key.equals(key)) weather.refresh();
+            else if (Config.WEATHER.equals(key) || Config.SyncCategory.SYSTEM_APPS.key.equals(key)) {
+                weather.refresh();
+                BudsControllerBridge.refreshIfInstalled();
+            }
+            else if (Config.XIAOMI_BUDS.equals(key)) BudsControllerBridge.refreshIfInstalled();
             else refresh();
         };
         ledger = context.getSharedPreferences("io.github.watchsync.ledger", Context.MODE_PRIVATE);

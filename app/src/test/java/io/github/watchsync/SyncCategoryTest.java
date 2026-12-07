@@ -54,9 +54,14 @@ public class SyncCategoryTest {
     @Test public void pauseAlsoStopsDefaultOnCalendarRoutes() {
         values.put(Config.SyncCategory.CALENDAR.key, false);
         values.put(Config.SyncCategory.NOTIFICATIONS.key, true);
+        values.put(Config.SyncCategory.SYSTEM_APPS.key, true);
+        values.put(Config.XIAOMI_BUDS, true);
         assertFalse(Config.enabled(options, Config.EVENTS, true));
         assertFalse(Config.enabled(options, Config.EVENT_WRITES, true));
         assertFalse(Config.enabled(options, Config.CALENDAR, true));
         assertTrue(Config.enabled(options, Config.NOTES, true));
+        assertTrue(Config.enabled(options, Config.XIAOMI_BUDS, false));
+        values.put(Config.SyncCategory.SYSTEM_APPS.key, false);
+        assertFalse(Config.enabled(options, Config.XIAOMI_BUDS, false));
     }
 }

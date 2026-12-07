@@ -133,14 +133,29 @@ final class CameraShutterBridge {
         directPreview = Reflect.field(camera, "y0");
     }
 
+    static long resolveWatchOpenedSession(long currentSession, boolean sameWatchCamera,
+            long intentSession, boolean alreadyResumed) {
+        if (intentSession == 0L) {
+            return sameWatchCamera ? 0L : currentSession;
+        }
+        if (sameWatchCamera || !alreadyResumed) {
+            return intentSession;
+        }
+        return currentSession;
+    }
+
     private void recordCameraLaunch(Activity camera, Intent intent, boolean alreadyResumed) {
         long session = intent == null ? 0L : intent.getLongExtra(EXTRA_WATCH_SESSION, 0L);
-        if (session == 0L && watchOpenedCamera.get() == camera) {
-            watchOpenedCamera.clear();
-            watchOpenedSession = 0L;
-        } else if (session > 0L && !alreadyResumed) {
+        boolean sameWatchCamera = watchOpenedCamera.get() == camera;
+        long resolved = resolveWatchOpenedSession(watchOpenedSession, sameWatchCamera, session, alreadyResumed);
+        if (resolved == 0L) {
+            if (sameWatchCamera) {
+                watchOpenedCamera.clear();
+                watchOpenedSession = 0L;
+            }
+        } else if (resolved != watchOpenedSession || !sameWatchCamera) {
             watchOpenedCamera = new WeakReference<>(camera);
-            watchOpenedSession = session;
+            watchOpenedSession = resolved;
         }
     }
 
@@ -160,10 +175,15 @@ final class CameraShutterBridge {
     }
 
     private void onStop(Activity camera) {
+        if (watchOpenedCamera.get() == camera) {
+            watchOpenedCamera.clear();
+            watchOpenedSession = 0L;
+        }
         if (focusedCamera.get() != camera) return;
         cameraResumed = false;
         main.removeCallbacks(delayedClosePreview);
         focusedCamera.clear();
+        previewToken = 0L;
         closePreview();
     }
 
@@ -263,15 +283,28 @@ final class CameraShutterBridge {
         return module;
     }
 
+    private boolean isCameraForegroundActive() {
+        Activity camera = focusedCamera.get();
+        return cameraResumed && camera != null && !camera.isFinishing() && !camera.isDestroyed()
+            && canUseCameraNow(app);
+    }
+
     private SurfaceView previewSource() throws Exception {
         if (!Config.enabled(prefs, Config.CAMERA_PREVIEW, false) || !BluetoothCameraPreview.bluetoothAllowed(app)
                 || activePhotoModule(false) == null) return null;
         Activity camera = focusedCamera.get();
         Object parent = previewParent.get(camera);
         if (!(parent instanceof android.view.View view)) return null;
-        Field selected = Boolean.TRUE.equals(view.getTag()) ? directPreview : gpuPreview;
-        Object surface = selected.get(camera);
-        if (!(surface instanceof SurfaceView previewView) || previewView.getParent() != view
+        boolean preferDirect = Boolean.TRUE.equals(view.getTag());
+        SurfaceView primary = validPreviewSurface(camera, view, preferDirect ? directPreview : gpuPreview);
+        if (primary != null) return primary;
+        return validPreviewSurface(camera, view, preferDirect ? gpuPreview : directPreview);
+    }
+
+    private static SurfaceView validPreviewSurface(Activity camera, android.view.View parent, Field field)
+            throws Exception {
+        Object surface = field.get(camera);
+        if (!(surface instanceof SurfaceView previewView) || previewView.getParent() != parent
                 || !previewView.isShown() || !previewView.getHolder().getSurface().isValid()) return null;
         return previewView;
     }
@@ -296,21 +329,30 @@ final class CameraShutterBridge {
         long token = request == null ? 0 : request.getLong("session");
         if (token == previewToken) return;
         closePreview();
-        if (token == 0 || !Config.enabled(prefs, Config.CAMERA_PREVIEW, false)
+        if (token == 0) {
+            previewToken = 0L;
+            return;
+        }
+        if (!Config.enabled(prefs, Config.CAMERA_PREVIEW, false)
                 || !BluetoothCameraPreview.bluetoothAllowed(app)) return;
         long age = SystemClock.elapsedRealtime() - request.getLong("received");
         if (age < 0 || age > 20_000) return;
-        if (focusedCamera.get() == null || !cameraResumed) return;
+        Activity active = focusedCamera.get();
+        if (active == null || !cameraResumed) return;
         if (previewSource() == null) {
             main.postDelayed(retryPreview, 140);
             return;
+        }
+        if (watchOpenedSession > 0L && watchOpenedCamera.get() == active) {
+            watchOpenedSession = token;
         }
         previewToken = token;
         reportPreview(token, "starting");
         preview = new BluetoothCameraPreview(app, request.getString("address"), () -> {
             try { return previewSource(); }
             catch (Exception e) { return null; }
-        }, phase -> WatchModule.safely("report Watch7 camera preview", () -> reportPreview(token, phase)));
+        }, this::isCameraForegroundActive,
+            phase -> WatchModule.safely("report Watch7 camera preview", () -> reportPreview(token, phase)));
         preview.start();
     }
 

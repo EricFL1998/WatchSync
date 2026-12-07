@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
         val xiaomiCalendar = remember(revision) { Config.info(this, Config.CALENDAR_APP) }
         val xiaomiWeather = remember(revision) { Config.info(this, Config.WEATHER_APP) }
         val xiaomiRecorder = remember(revision) { Config.info(this, Config.RECORDER_APP) }
+        val xiaomiBluetooth = remember(revision) { Config.info(this, Config.XIAOMI_BLUETOOTH) }
         val camera = remember(revision) { Config.info(this, Config.CAMERA) }
         val plugin = remember(revision) { Config.info(this, Config.WATCH) }
         val unified = remember(revision) { Config.info(this, Config.UNIFIED) }
@@ -248,6 +249,7 @@ class MainActivity : ComponentActivity() {
                     hyperModes,
                     local.getString("status_hypermodes", null),
                     local.getString(RoutinesTransportBridge.STATUS_KEY, null),
+                    local.getString("status_buds", null),
                 )
                 delay(1500)
             }
@@ -732,6 +734,23 @@ class MainActivity : ComponentActivity() {
                                 preferences?.let { Config.enabled(it, Config.RECORDINGS, false) } == true) {
                                 ArrowPreference(title = getString(R.string.xiaomi_recordings_open),
                                     onClick = { openApp(Config.RECORDER_APP) })
+                            }
+                            val budsSupported = Config.trustedForSync(xiaomiBluetooth, Config.XIAOMI_BLUETOOTH)
+                            val budsScoped = binding?.scope?.contains(Config.XIAOMI_BLUETOOTH) == true
+                            val budsEnabled = preferences?.let { Config.enabled(it, Config.XIAOMI_BUDS, false) } == true
+                            Feature(preferences, Config.XIAOMI_BUDS, getString(R.string.xiaomi_buds),
+                                getString(when {
+                                    !budsSupported -> R.string.xiaomi_buds_build
+                                    !supported || !watchScoped -> R.string.xiaomi_weather_scope
+                                    !budsScoped -> R.string.xiaomi_buds_scope
+                                    else -> R.string.xiaomi_buds_summary
+                                }),
+                                available = budsSupported && budsScoped && supported && watchScoped)
+                            if (budsEnabled && budsSupported && budsScoped && supported && watchScoped) {
+                                BasicComponent(
+                                    title = getString(R.string.xiaomi_buds_status_title),
+                                    summary = formatBudsStatus(runtime.buds),
+                                )
                             }
                         }
                     }
@@ -1805,6 +1824,13 @@ class MainActivity : ComponentActivity() {
             local.edit().remove("status_weather").remove("status_time_weather").apply()
             updateWeatherPermission(preferences)
         }
+        if (key == Config.XIAOMI_BUDS || key == Config.SyncCategory.SYSTEM_APPS.key) {
+            if (!Config.enabled(preferences, Config.XIAOMI_BUDS, false)) {
+                local.edit().remove("status_buds").remove("status_time_buds").apply()
+            } else {
+                runCatching { SyncProvider.call(this, "buds_refresh", null, null) }
+            }
+        }
         val cameraPaused = key == Config.SyncCategory.CAMERA.key && !value
         if ((key == Config.CAMERA_PROBE && !value) || cameraPaused) {
             local.edit().remove("status_camera").remove("status_time_camera")
@@ -1925,6 +1951,28 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }.onFailure { message = getString(R.string.screen_unavailable) }
     }
 
+    private fun formatBudsStatus(raw: String?): String {
+        if (raw.isNullOrBlank()) return getString(R.string.xiaomi_buds_waiting)
+        if (raw == "no_device") return getString(R.string.xiaomi_buds_no_device)
+        if (raw.startsWith("disconnected:")) {
+            return getString(R.string.xiaomi_buds_disconnected, raw.removePrefix("disconnected:"))
+        }
+        if (raw.startsWith("connected:")) {
+            val parts = raw.removePrefix("connected:").split('|')
+            if (parts.size >= 5) {
+                fun pct(v: String) = v.toIntOrNull()?.takeIf { it in 0..100 }?.let { "$it%" } ?: "-"
+                val anc = when (parts[4]) {
+                    "off" -> getString(R.string.xiaomi_buds_anc_off)
+                    "anc" -> getString(R.string.xiaomi_buds_anc_on)
+                    "ambient" -> getString(R.string.xiaomi_buds_anc_ambient)
+                    else -> getString(R.string.xiaomi_buds_anc_unknown)
+                }
+                return getString(R.string.xiaomi_buds_connected, parts[0], pct(parts[1]), pct(parts[2]), pct(parts[3]), anc)
+            }
+        }
+        return raw
+    }
+
     private data class RuntimeStatus(
         val clock: String? = null,
         val watch: String? = null,
@@ -1941,6 +1989,7 @@ class MainActivity : ComponentActivity() {
         val hyperModes: HyperModesSource.Snapshot? = null,
         val hyperModesStatus: String? = null,
         val routinesTransportStatus: String? = null,
+        val buds: String? = null,
     )
 }
 

@@ -22,6 +22,7 @@ final class Config {
     static final String SYSTEM_UI = "com.android.systemui";
     static final String XIAOMI_HEALTH = "com.mi.health";
     static final String XIAOMI_HEALTH_KIT = "com.xiaomi.healthkit";
+    static final String XIAOMI_BLUETOOTH = "com.xiaomi.bluetooth";
     static final String SCALE_EXPORT = "xiaomi_scale_export";
     static final String SCALE_COMPOSITION = "xiaomi_scale_composition";
     static final String XIAOMI_HEALTH_DATA = "xiaomi_health_data";
@@ -48,6 +49,7 @@ final class Config {
     static final String SHIFT_ALERTS = "xiaomi_shift_alerts";
     static final String WEATHER = "xiaomi_weather_watch_sync";
     static final String RECORDINGS = "xiaomi_recordings";
+    static final String XIAOMI_BUDS = "xiaomi_buds_controller";
     static final String NOTES = "notes";
     static final String TODOS = "todos";
     static final String TODO_WRITES = "todo_writes";
@@ -72,6 +74,7 @@ final class Config {
     static final String HEALTH_SERVICE_SIGNER = "4a6fccda080b3057dc3f98641d00f4f7e268f2f2d95cd77d9a034276aa3d192a";
     static final String CLOCK_SIGNER = "c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025";
     private static final String XIAOMI_APPS_SIGNER = "d45f076fe23a1a5b7f486e3ff41547a2023dbfe1fe73353b1e48ebdfed72cc6f";
+    private static final String XIAOMI_BLUETOOTH_SIGNER = "9ce631cbfb2d59a596cbe7597f7260f7ffba6cd11ae7a3b7481a254631dcb63c";
     private static final String HYPERMODES_SIGNER = "f6c1718c6a9ecc4a28b7cdad2b54969848d93271fc03a78d5c5721d29cad8791";
 
     enum SyncCategory {
@@ -102,7 +105,7 @@ final class Config {
             case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP, HYPERMODES_CINEMA, HYPERMODES_MODES, HYPERMODES_AUTOMATIONS -> SyncCategory.MODES;
             case NOTES, TODOS, TODO_WRITES -> SyncCategory.NOTIFICATIONS;
             case CAMERA_PREVIEW, CAMERA_OPEN, CAMERA_SHUTTER, CAMERA_PROBE -> SyncCategory.CAMERA;
-            case RECORDINGS, WEATHER -> SyncCategory.SYSTEM_APPS;
+            case RECORDINGS, WEATHER, XIAOMI_BUDS -> SyncCategory.SYSTEM_APPS;
             default -> null;
         };
     }
@@ -202,6 +205,10 @@ final class Config {
         if (expectedPackage == null || !expectedPackage.equals(actualPackage)) return false;
         if (SHM.equals(expectedPackage)) {
             return SAMSUNG_HEALTH_SIGNER.equals(signer) || SAMSUNG_SIGNER.equals(signer);
+        }
+        if (XIAOMI_BLUETOOTH.equals(expectedPackage)) {
+            return XIAOMI_BLUETOOTH_SIGNER.equals(signer) || CLOCK_SIGNER.equals(signer)
+                || XIAOMI_APPS_SIGNER.equals(signer);
         }
         String expectedSigner = switch (expectedPackage) {
             case BuildConfig.APPLICATION_ID -> "b84531f8dc2246335329e64946d7ce996201fc02bce482b4ef3c32f0951d4b1c";

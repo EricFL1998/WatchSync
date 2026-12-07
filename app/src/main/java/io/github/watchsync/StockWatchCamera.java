@@ -42,9 +42,13 @@ final class StockWatchCamera {
     private boolean btRequested;
     private boolean openRequested;
     private final Set<String> btCapableNodes = new HashSet<>();
+    static final long RECENT_TERMINATE_WINDOW_MS = 15_000L;
     private String node;
     private long session;
     private long startedAt;
+    private String lastEndedNode;
+    private long lastEndedSession;
+    private long lastEndedAt;
     private String phase = "";
     private Boolean lastFront;
     private int lastCaptureSerial;
@@ -323,6 +327,12 @@ final class StockWatchCamera {
         return false;
     }
 
+    static boolean shouldCloseRecentlyEndedSession(String source, String lastNode,
+            long lastSession, long endedAtMs, long nowMs) {
+        return source != null && source.equals(lastNode) && lastSession > 0L
+            && nowMs >= endedAtMs && nowMs - endedAtMs <= RECENT_TERMINATE_WINDOW_MS;
+    }
+
     private void receive(String source, String command, String value, long issued) throws Exception {
         if (!enabled()) return;
         if (source.equals(node) && session != 0) {
@@ -366,6 +376,16 @@ final class StockWatchCamera {
                 }
                 default -> { }
             }
+        } else if (("request-camera-terminate".equals(command)
+                || "notify-camera-controller-app-terminated".equals(command))
+                && shouldCloseRecentlyEndedSession(source, lastEndedNode, lastEndedSession,
+                    lastEndedAt, SystemClock.elapsedRealtime())) {
+            long targetSession = lastEndedSession;
+            lastEndedNode = null;
+            lastEndedSession = 0L;
+            lastEndedAt = 0L;
+            requestCameraClose(targetSession);
+            return;
         }
         if (!wear.nodes().contains(source) || !wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY).contains(source)) return;
         long now = SystemClock.elapsedRealtime();
@@ -407,6 +427,9 @@ final class StockWatchCamera {
             return;
         }
         if (session != 0) stop(true);
+        lastEndedNode = null;
+        lastEndedSession = 0L;
+        lastEndedAt = 0L;
         node = source;
         session = SystemClock.elapsedRealtimeNanos();
         startedAt = SystemClock.elapsedRealtime();
@@ -534,15 +557,33 @@ final class StockWatchCamera {
 
     private void stop(boolean tellWatch, boolean closeCamera) throws Exception {
         String target = node;
+        long ended = session;
         Bundle request = new Bundle();
-        request.putLong("session", session);
+        request.putLong("session", ended);
         request.putBoolean("close_camera", closeCamera);
         session = 0;
         node = null;
         phase = "";
+        if (ended > 0L && target != null && !closeCamera) {
+            lastEndedNode = target;
+            lastEndedSession = ended;
+            lastEndedAt = SystemClock.elapsedRealtime();
+        } else {
+            lastEndedNode = null;
+            lastEndedSession = 0L;
+            lastEndedAt = 0L;
+        }
         SyncProvider.call(context, "camera_preview_end", null, request);
         if (!tellWatch) wear.status("camera_preview", "closed");
         if (tellWatch && target != null) send(target, "on-camera-terminated", "{}");
+    }
+
+    private void requestCameraClose(long endedSession) {
+        Bundle request = new Bundle();
+        request.putLong("session", endedSession);
+        request.putBoolean("close_camera", true);
+        SyncProvider.call(context, "camera_preview_end", null, request);
+        wear.status("camera_preview", "closed");
     }
 
     private void send(String source, String command, String value) throws Exception {

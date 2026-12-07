@@ -63,4 +63,14 @@ public class SyncAppTrustTest {
         assertFalse(Config.trustedForSync(Config.SHM, Config.SHM, ""));
         assertFalse(Config.trustedForSync(Config.SHM, Config.SAMSUNG_HEALTH, Config.SAMSUNG_HEALTH_SIGNER));
     }
+
+    @Test public void acceptsOfficialXiaomiBluetoothSignaturesOnly() {
+        assertTrue(Config.trustedForSync(Config.XIAOMI_BLUETOOTH, Config.XIAOMI_BLUETOOTH,
+            "9ce631cbfb2d59a596cbe7597f7260f7ffba6cd11ae7a3b7481a254631dcb63c"));
+        assertTrue(Config.trustedForSync(Config.XIAOMI_BLUETOOTH, Config.XIAOMI_BLUETOOTH, Config.CLOCK_SIGNER));
+        assertTrue(Config.trustedForSync(Config.XIAOMI_BLUETOOTH, Config.XIAOMI_BLUETOOTH,
+            "d45f076fe23a1a5b7f486e3ff41547a2023dbfe1fe73353b1e48ebdfed72cc6f"));
+        assertFalse(Config.trustedForSync(Config.XIAOMI_BLUETOOTH, Config.XIAOMI_BLUETOOTH, Config.SAMSUNG_SIGNER));
+        assertFalse(Config.trustedForSync(Config.XIAOMI_BLUETOOTH, Config.CLOCK, Config.CLOCK_SIGNER));
+    }
 }

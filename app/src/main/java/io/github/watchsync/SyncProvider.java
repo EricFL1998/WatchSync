@@ -34,8 +34,11 @@ public final class SyncProvider extends ContentProvider {
     static final Uri HEALTH_TARGET_EVENT = URI.buildUpon().appendPath("health-target").build();
     static final Uri TODO_EVENT = URI.buildUpon().appendPath("todo").build();
     static final Uri RECORDING_EVENT = URI.buildUpon().appendPath("recording").build();
+    static final Uri BUDS_EVENT = URI.buildUpon().appendPath("buds").build();
+    static final Uri BUDS_COMMAND_EVENT = URI.buildUpon().appendPath("buds-command").build();
     static final int MAX_PAYLOAD = 160_000;
     private final ArrayList<Bundle> commands = new ArrayList<>();
+    private final ArrayDeque<Bundle> budsCommands = new ArrayDeque<>();
     private final EnumMap<NotificationPolicy.ClockAlert, NotificationPolicy.ClockReceipt> clockReceipts =
         new EnumMap<>(NotificationPolicy.ClockAlert.class);
     private final ArrayDeque<Bundle> hyperModesCommands = new ArrayDeque<>();
@@ -49,6 +52,7 @@ public final class SyncProvider extends ContentProvider {
     private Bundle previewRequest;
     private Bundle previewState;
     private long cameraClosedSession;
+    private long lastEndedCameraSession;
     private IBinder todoEndpoint;
     private long todoPluginReadyAt;
     private SharedPreferences state;
@@ -177,6 +181,8 @@ public final class SyncProvider extends ContentProvider {
             boolean camera = Config.CAMERA.equals(caller) && Config.trustedForSync(info, Config.CAMERA);
             boolean notes = Config.NOTES_APP.equals(caller) && Config.trustedForSync(info, Config.NOTES_APP);
             boolean recorder = Config.RECORDER_APP.equals(caller) && Config.trustedForSync(info, Config.RECORDER_APP);
+            boolean xiaomiBluetooth = Config.XIAOMI_BLUETOOTH.equals(caller)
+                && Config.trustedForSync(info, Config.XIAOMI_BLUETOOTH);
             switch (method) {
                 case "clock" -> {
                     require(clock);
@@ -367,6 +373,7 @@ public final class SyncProvider extends ContentProvider {
                         throw new IllegalArgumentException("Invalid camera preview target");
                     }
                     cameraClosedSession = 0L;
+                    lastEndedCameraSession = 0L;
                     previewRequest = new Bundle();
                     previewRequest.putLong("session", session);
                     previewRequest.putString("address", address);
@@ -378,11 +385,16 @@ public final class SyncProvider extends ContentProvider {
                 case "camera_preview_end" -> {
                     require(plugin);
                     long session = extras.getLong("session");
+                    boolean closeCamera = extras.getBoolean("close_camera");
                     if (previewRequest != null && previewRequest.getLong("session") == session) {
-                        cameraClosedSession = extras.getBoolean("close_camera") ? session : 0L;
+                        lastEndedCameraSession = session;
+                        cameraClosedSession = closeCamera ? session : 0L;
                         previewRequest = null;
                         previewState = null;
                         cameraShutter.cancel(session);
+                        notifyAt(CAMERA_EVENT);
+                    } else if (closeCamera && session > 0L && session == lastEndedCameraSession) {
+                        cameraClosedSession = session;
                         notifyAt(CAMERA_EVENT);
                     }
                 }
@@ -529,11 +541,76 @@ public final class SyncProvider extends ContentProvider {
                     result.putLong("updated_at", state.getLong("watch_battery_time", 0L));
                     return result;
                 }
+                case "buds_state" -> {
+                    require(xiaomiBluetooth);
+                    String payload = bounded(extras, "value");
+                    long now = System.currentTimeMillis();
+                    var edit = state.edit()
+                        .putString("buds_state", payload)
+                        .putLong("buds_time", now);
+                    String status = extras == null ? null : extras.getString("status");
+                    if (status != null && status.length() <= 256) {
+                        edit.putString("status_buds", status).putLong("status_time_buds", now);
+                    }
+                    edit.apply();
+                    notifyAt(BUDS_EVENT);
+                }
+                case "buds_get_state" -> {
+                    require(plugin || own);
+                    Bundle result = new Bundle();
+                    result.putString("value", state.getString("buds_state", "[]"));
+                    result.putLong("time", state.getLong("buds_time", 0L));
+                    return result;
+                }
+                case "buds_command" -> {
+                    require(plugin);
+                    if (extras == null) return Bundle.EMPTY;
+                    long now = SystemClock.elapsedRealtime();
+                    synchronized (budsCommands) {
+                        budsCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                        while (budsCommands.size() >= 16) budsCommands.pollFirst();
+                        Bundle copy = new Bundle(extras);
+                        copy.putLong("time", now);
+                        budsCommands.addLast(copy);
+                    }
+                    notifyAt(BUDS_COMMAND_EVENT);
+                }
+                case "buds_refresh" -> {
+                    require(plugin || own);
+                    long now = SystemClock.elapsedRealtime();
+                    synchronized (budsCommands) {
+                        budsCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                        boolean hasRefresh = false;
+                        for (Bundle entry : budsCommands) {
+                            if ("refresh".equals(entry.getString("kind"))) {
+                                hasRefresh = true;
+                                break;
+                            }
+                        }
+                        if (!hasRefresh) {
+                            Bundle refreshCmd = new Bundle();
+                            refreshCmd.putString("kind", "refresh");
+                            refreshCmd.putLong("time", now);
+                            budsCommands.addLast(refreshCmd);
+                        }
+                    }
+                    notifyAt(BUDS_COMMAND_EVENT);
+                }
+                case "buds_take_command" -> {
+                    require(xiaomiBluetooth);
+                    long now = SystemClock.elapsedRealtime();
+                    synchronized (budsCommands) {
+                        budsCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                        Bundle next = budsCommands.pollFirst();
+                        return next == null ? Bundle.EMPTY : next;
+                    }
+                }
                 case "refresh" -> {
                     require(own);
                     notifyAt(COMMAND_EVENT);
                     notifyAt(PHONE_EVENT);
                     notifyAt(TODO_EVENT);
+                    notifyAt(BUDS_COMMAND_EVENT);
                     if (routinesBridge != null) routinesBridge.scheduleSync(false);
                 }
                 default -> throw new IllegalArgumentException("Unknown bridge call");

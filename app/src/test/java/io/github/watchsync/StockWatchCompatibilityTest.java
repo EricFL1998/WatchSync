@@ -98,6 +98,30 @@ public class StockWatchCompatibilityTest {
         assertFalse(CameraShutterBridge.isWatchCameraClose(0, 52));
         assertFalse(CameraShutterBridge.isWatchCameraClose(52, 51));
         assertFalse(CameraShutterBridge.isWatchCameraClose(52, 0));
+
+        assertEquals(101L, CameraShutterBridge.resolveWatchOpenedSession(0L, false, 101L, false));
+        assertEquals(0L, CameraShutterBridge.resolveWatchOpenedSession(0L, false, 0L, false));
+        assertEquals(0L, CameraShutterBridge.resolveWatchOpenedSession(0L, false, 101L, true));
+        assertEquals(202L, CameraShutterBridge.resolveWatchOpenedSession(101L, true, 202L, true));
+        assertEquals(0L, CameraShutterBridge.resolveWatchOpenedSession(101L, true, 0L, true));
+
+        assertTrue(StockWatchCamera.shouldCloseRecentlyEndedSession("watch-1", "watch-1", 52L, 1_000L, 1_500L));
+        assertFalse(StockWatchCamera.shouldCloseRecentlyEndedSession("watch-2", "watch-1", 52L, 1_000L, 1_500L));
+        assertFalse(StockWatchCamera.shouldCloseRecentlyEndedSession("watch-1", "watch-1", 0L, 1_000L, 1_500L));
+        assertFalse(StockWatchCamera.shouldCloseRecentlyEndedSession(
+            "watch-1", "watch-1", 52L, 1_000L, 1_000L + StockWatchCamera.RECENT_TERMINATE_WINDOW_MS + 1L));
+    }
+
+    @Test public void transientCaptureInterruptionsDoNotTerminateActiveStreamingPreview() {
+        assertFalse(BluetoothCameraPreview.shouldTerminateOnTransientCaptureError(true, true, 100, 15));
+        assertTrue(BluetoothCameraPreview.shouldTerminateOnTransientCaptureError(true, false, 15, 15));
+        assertFalse(BluetoothCameraPreview.shouldTerminateOnTransientCaptureError(true, false, 14, 15));
+        assertTrue(BluetoothCameraPreview.shouldTerminateOnTransientCaptureError(false, true, 15, 15));
+        assertFalse(BluetoothCameraPreview.shouldTerminateOnTransientCaptureError(false, true, 14, 15));
+
+        assertEquals(0L, BluetoothCameraPreview.nextFrameTimestampUs(-1L, 1_000L, 0L));
+        assertEquals(500L, BluetoothCameraPreview.nextFrameTimestampUs(1_000L, 1_500L, 0L));
+        assertEquals(501L, BluetoothCameraPreview.nextFrameTimestampUs(1_000L, 1_200L, 500L));
     }
 
     @Test public void enablesWatchCameraControllerWhenCameraCategoryIsActiveWithoutBluetoothPreview() throws Exception {

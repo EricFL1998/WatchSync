@@ -14,6 +14,7 @@
         <package android:name="com.android.soundrecorder" />
         <package android:name="com.miui.weather2" />
         <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.xiaomi.bluetooth" />
         <package android:name="com.android.mms" />
         <package android:name="com.mi.health" />
         <package android:name="com.xiaomi.healthkit" />

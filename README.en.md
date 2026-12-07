@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.60.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.70.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -73,6 +73,10 @@ For shifts, select **Xiaomi Calendar** and **Galaxy Watch Plugin** in LSPosed. R
 For recordings, select **Xiaomi Recorder** and **Galaxy Watch Plugin** in LSPosed. Enable **Sync → Xiaomi system apps → Import watch recordings**, open Xiaomi Recorder, and use the stock Samsung transfer on the watch. Watch Sync handles a file after the plugin finishes the transfer and checks its contents before adding a copy to Xiaomi Recorder's library. Imports are one-way and deduplicated. The Samsung transfer remains available if the import cannot access the file. Unavailable import metadata expires after seven days. A verified file with no playable audio is cleared from the import queue. Access after a phone reboot needs paired-device validation.
 
 Xiaomi Weather versions that use the native forecast provider, such as 18.0.1.4-R, are currently unsupported. Watch Sync displays this status in the Sync screen.
+
+### Xiaomi earbuds in the Buds Controller
+
+Select Xiaomi Bluetooth Extension (`com.xiaomi.bluetooth`) and the Galaxy Watch7 plugin in LSPosed, then restart the plugin and reconnect the earbuds. Open **Sync → Xiaomi system apps** and enable the experimental Buds Controller option. It is off by default and provides battery and wear status as well as noise cancellation, transparency, and off modes. Availability depends on the earbuds and system version.
 
 ### Xiaomi Notes to-dos
 

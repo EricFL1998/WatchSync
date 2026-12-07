@@ -47,6 +47,10 @@ public final class WatchModule extends XposedModule {
             installFeature("Xiaomi Weather snapshot", () -> XiaomiWeather.install(this, loader, prefs));
             return;
         }
+        if (Config.XIAOMI_BLUETOOTH.equals(pkg)) {
+            installFeature("Xiaomi earbuds source", () -> XiaomiBudsSource.install(this, loader, prefs));
+            return;
+        }
         boolean stockNotificationProcess = Config.WATCH.equals(pkg) && (Config.WATCH + ":persistent").equals(processName);
         boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(pkg);
         boolean samsungHealthRemote = samsungHealth && (pkg + ":remote").equals(processName);
@@ -400,6 +404,7 @@ public final class WatchModule extends XposedModule {
         installFeature("Android gallery albums", () -> GalleryAlbums.install(this, loader, app));
         installFeature("Xiaomi todos", () -> ReminderBridge.installPlugin(this, app, loader, prefs));
         installFeature("Watch recordings", () -> RecordingBridge.installPlugin(this, app, loader, prefs));
+        installFeature("Xiaomi earbuds Buds Controller", () -> BudsControllerBridge.install(this, loader, app, prefs));
         safely("watch modes hook", () -> {
             Class<?> listener = Reflect.type(loader,
                 "com.samsung.android.companionservice.settings.SettingsWearableListenerService");
