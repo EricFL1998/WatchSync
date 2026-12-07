@@ -157,12 +157,17 @@ final class WearBridge {
 
     void refresh() { worker.execute(this::reconcileSafely); }
 
+    void runBackground(WatchModule.Checked action) {
+        worker.execute(() -> WatchModule.safely("watch background task", action));
+    }
+
     void onConnectionChanged() {
         hyperModesConnectionVersion.incrementAndGet();
         worker.schedule(() -> {
             ensureObserversRegistered();
             refreshRoutinesModes(true);
             reconcileSafely();
+            MessagesBridge.triggerRefresh();
         }, 2, TimeUnit.SECONDS);
         stockCamera.refreshAfterConnection();
         weather.connectionChanged();

@@ -116,5 +116,87 @@ public class StockWatchCompatibilityTest {
         assertTrue(data.getBoolean("requestEnableStatus"));
         assertEquals(StockWatchCamera.WATCH_CAMERA_PACKAGE, data.getString("packageName"));
         assertEquals("", data.getString("className"));
+
+        org.json.JSONObject withClass = new org.json.JSONObject(
+            StockWatchCamera.buildWatchAppEnablePayload(
+                StockWatchCamera.WATCH_CAMERA_PACKAGE,
+                "com.samsung.android.watch.cameracontroller.ui.preview.PreviewActivity"));
+        assertEquals("com.samsung.android.watch.cameracontroller.ui.preview.PreviewActivity",
+            withClass.getJSONObject("data").getString("className"));
+
+        org.json.JSONObject listReq = new org.json.JSONObject(StockWatchCamera.buildWatchAppsListRequestPayload());
+        assertEquals("wappslist", listReq.getString("msgId"));
+        assertEquals(0, listReq.getInt("msgType"));
+
+        String appsJson = "[{\"packageName\":\"com.samsung.android.watch.cameracontroller\","
+            + "\"className\":\"com.samsung.android.watch.cameracontroller.CameraControllerActivity\"},"
+            + "{\"packageName\":\"com.samsung.android.messaging\","
+            + "\"className\":\"com.samsung.android.messaging.ui.MainActivity\"}]";
+        assertEquals("com.samsung.android.watch.cameracontroller.CameraControllerActivity",
+            StockWatchCamera.findWatchAppClassName(appsJson, StockWatchCamera.WATCH_CAMERA_PACKAGE));
+        assertEquals("com.samsung.android.messaging.ui.MainActivity",
+            StockWatchCamera.findWatchAppClassName(appsJson, ShmCompat.SAMSUNG_MESSAGES_PACKAGE));
+        assertNull(StockWatchCamera.findWatchAppClassName(appsJson, "com.example.missing"));
+
+        assertEquals(
+            java.util.List.of("com.samsung.android.watch.cameracontroller.CameraControllerActivity", ""),
+            StockWatchCamera.enableClassNamesForPackage(
+                StockWatchCamera.WATCH_CAMERA_PACKAGE,
+                "com.samsung.android.watch.cameracontroller.CameraControllerActivity"));
+        assertTrue(StockWatchCamera.enableClassNamesForPackage(StockWatchCamera.WATCH_CAMERA_PACKAGE, null).size() >= 2);
+        assertEquals(
+            java.util.List.of("com.samsung.android.messaging.ui.MainActivity", ""),
+            StockWatchCamera.enableClassNamesForPackage(
+                ShmCompat.SAMSUNG_MESSAGES_PACKAGE, "com.samsung.android.messaging.ui.MainActivity"));
+
+        String enabledResp = "{\"msgId\":\"app_enable\",\"msgType\":3,\"data\":"
+            + "{\"packageName\":\"com.samsung.android.watch.cameracontroller\",\"isEnabled\":true}}";
+        String disabledResp = "{\"msgId\":\"app_enable\",\"msgType\":3,\"data\":"
+            + "{\"packageName\":\"com.samsung.android.watch.cameracontroller\",\"isEnabled\":false}}";
+        assertTrue(StockWatchCamera.isWatchAppEnabledResponse(enabledResp, StockWatchCamera.WATCH_CAMERA_PACKAGE));
+        assertFalse(StockWatchCamera.isWatchAppEnabledResponse(disabledResp, StockWatchCamera.WATCH_CAMERA_PACKAGE));
+        assertFalse(StockWatchCamera.isWatchAppEnabledResponse(enabledResp, ShmCompat.SAMSUNG_MESSAGES_PACKAGE));
+    }
+
+    @Test public void patchesShmSleepCapabilityAndPluginCapabilityExchangeForCameraAndMessages() throws Exception {
+        assertEquals(ShmCompat.CAPABILITY_ECG, ShmCompat.remapSleepCapability(ShmCompat.CAPABILITY_SLEEP));
+        assertEquals("capability_bp", ShmCompat.remapSleepCapability("capability_bp"));
+        assertEquals(ShmCompat.CAPABILITY_ECG, ShmCompat.remapSleepCapability(ShmCompat.CAPABILITY_ECG));
+        assertNull(ShmCompat.remapSleepCapability(null));
+
+        assertFalse(ShmCompat.shouldSpoofPluginVendor(false, false, false));
+        assertTrue(ShmCompat.shouldSpoofPluginVendor(true, false, false));
+        assertTrue(ShmCompat.shouldSpoofPluginVendor(false, true, false));
+        assertTrue(ShmCompat.shouldSpoofPluginVendor(false, false, true));
+        assertTrue(ShmCompat.shouldSpoofDefaultSmsCapability(true));
+        assertFalse(ShmCompat.shouldSpoofDefaultSmsCapability(false));
+
+        var data = new java.util.HashMap<Object, Object>();
+        data.put("vender", "Xiaomi");
+        data.put("defaultAppMessage", "com.android.mms");
+        ShmCompat.patchCapabilityExchangeData(data, true, false);
+        assertEquals("samsung", data.get("vender"));
+        assertEquals("com.android.mms", data.get("defaultAppMessage"));
+
+        ShmCompat.patchCapabilityExchangeData(data, true, true);
+        assertEquals("samsung", data.get("vender"));
+        assertEquals(ShmCompat.SAMSUNG_MESSAGES_PACKAGE, data.get("defaultAppMessage"));
+
+        org.json.JSONObject smsReq = new org.json.JSONObject()
+            .put("status", false)
+            .put("preloaded", false)
+            .put("enable", false)
+            .put("packageName", "com.android.mms")
+            .put("isNeedToChangeAppTray", false);
+        MessagesBridge.patchDefaultSmsRequestJson(smsReq, false);
+        assertFalse(smsReq.getBoolean("preloaded"));
+        assertEquals("com.android.mms", smsReq.getString("packageName"));
+
+        MessagesBridge.patchDefaultSmsRequestJson(smsReq, true);
+        assertTrue(smsReq.getBoolean("status"));
+        assertTrue(smsReq.getBoolean("preloaded"));
+        assertTrue(smsReq.getBoolean("enable"));
+        assertEquals(ShmCompat.SAMSUNG_MESSAGES_PACKAGE, smsReq.getString("packageName"));
+        assertTrue(smsReq.getBoolean("isNeedToChangeAppTray"));
     }
 }

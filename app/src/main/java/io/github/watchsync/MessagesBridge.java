@@ -10,22 +10,86 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Telephony;
 import android.util.Log;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.Set;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Keep the stock Samsung SMS transport, using Xiaomi's standard Android SMS provider. */
 final class MessagesBridge {
     private static final String CHECKER =
         "com.samsung.android.companionapps.message.common.util.MessageDefaultChecker";
+    private static final String PACKAGE_INFO =
+        "com.samsung.android.companionapps.message.common.util.PackageInfo";
+    private static final String DEFAULT_SMS_REQUEST =
+        "com.samsung.android.companionapps.message.communication.datamodel.DefaultSmsApplicationRequest";
     private static final String XIAOMI_MESSAGES = "com.android.mms";
+    private static volatile Runnable watchRefresh;
 
-    static void install(WatchModule module, ClassLoader loader, Context context, SharedPreferences prefs)
-            throws Exception {
+    static void patchDefaultSmsRequestJson(JSONObject json, boolean ready) {
+        if (!ready || json == null) return;
+        try {
+            json.put("status", true);
+            json.put("preloaded", true);
+            json.put("enable", true);
+            json.put("packageName", ShmCompat.SAMSUNG_MESSAGES_PACKAGE);
+            json.put("isNeedToChangeAppTray", true);
+        } catch (JSONException ignored) {
+        }
+    }
+
+    static void triggerRefresh() {
+        Runnable action = watchRefresh;
+        if (action != null) action.run();
+    }
+
+    static void install(WatchModule module, ClassLoader loader, Context context, SharedPreferences prefs,
+                        WearBridge wear) throws Exception {
         Class<?> type = Reflect.type(loader, CHECKER);
         Method sendDefaults = Reflect.method(type, "sendDefaultSmsApplicationToAll");
+        Method sendDefaultOne = Reflect.method(type, "sendDefaultSmsApplication", String.class, boolean.class);
+        Method deleteCache = Reflect.method(type, "deleteJsonCache", String.class);
         Method instance = Reflect.method(type, "getInstance", Context.class);
         module.hook(Reflect.method(type, "isDefaultSmsApp")).intercept(chain -> {
             if (nativeReady(context, prefs)) return true;
             return chain.proceed();
+        });
+        // Tell the watch Samsung Messages is preloaded & enabled on the phone so the watch
+        // keeps its preinstalled com.samsung.android.messaging visible in the app tray.
+        WatchModule.safely("watch Samsung Messages package status", () -> {
+            Class<?> pkgInfo = Reflect.type(loader, PACKAGE_INFO);
+            module.hook(Reflect.method(pkgInfo, "isSamsungMessagePreloaded", Context.class))
+                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+            module.hook(Reflect.method(pkgInfo, "isSamsungMessageEnabled", Context.class))
+                .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
+        });
+        WatchModule.safely("watch Samsung Messages default request", () -> {
+            Class<?> req = Reflect.type(loader, DEFAULT_SMS_REQUEST);
+            Constructor<?> ctor = req.getDeclaredConstructor(Context.class, boolean.class, String.class);
+            ctor.setAccessible(true);
+            module.hook(ctor).intercept(chain -> {
+                Object result = chain.proceed();
+                if (nativeReady(context, prefs)) {
+                    WatchModule.safely("patch DefaultSmsApplicationRequest fields", () -> {
+                        Object self = chain.getThisObject();
+                        Reflect.field(req, "mIsDefaultSmsApplication").setBoolean(self, true);
+                        Reflect.field(req, "mIsSamsungMessagePreload").setBoolean(self, true);
+                        Reflect.field(req, "mEnable").setBoolean(self, true);
+                        Reflect.field(req, "mDefaultSmsApplicationPackageName")
+                            .set(self, ShmCompat.SAMSUNG_MESSAGES_PACKAGE);
+                        Reflect.field(req, "mIsNeedToChangeAppTray").setBoolean(self, true);
+                    });
+                }
+                return result;
+            });
+            module.hook(Reflect.method(req, "toJSON")).intercept(chain -> {
+                Object result = chain.proceed();
+                if (result instanceof JSONObject json && nativeReady(context, prefs)) {
+                    patchDefaultSmsRequestJson(json, true);
+                }
+                return result;
+            });
         });
         // The sync gate also asks isSecDevice, but that flag changes SMS columns and send paths.
         // Open only this call, and keep every SMS query on the stock four columns Xiaomi actually has.
@@ -63,8 +127,35 @@ final class MessagesBridge {
             return cursor instanceof android.database.Cursor source ? new SmsColumnCursor(source, asked) : cursor;
         });
         var handler = new Handler(Looper.getMainLooper());
-        var refresh = (Runnable) () -> WatchModule.safely("refresh watch SMS capability",
-            () -> sendDefaults.invoke(instance.invoke(null, context)));
+        var refresh = (Runnable) () -> WatchModule.safely("refresh watch SMS capability", () -> {
+            Object checker = instance.invoke(null, context);
+            if (nativeReady(context, prefs)) {
+                ShmCompat.refreshPluginCapability();
+                if (wear != null) {
+                    wear.runBackground(() -> {
+                        Set<String> nodes = wear.nodes();
+                        String discoveredClass = StockWatchCamera.discoverWatchAppClassName(
+                            context, ShmCompat.SAMSUNG_MESSAGES_PACKAGE);
+                        for (String nodeId : nodes) {
+                            WatchModule.safely("re-enable watch Samsung Messages package", () -> {
+                                for (String cls : StockWatchCamera.enableClassNamesForPackage(
+                                        ShmCompat.SAMSUNG_MESSAGES_PACKAGE, discoveredClass)) {
+                                    wear.sendTo(nodeId, StockWatchCamera.WATCH_APPS_PACKAGES_PATH,
+                                        StockWatchCamera.buildWatchAppEnablePayload(
+                                            ShmCompat.SAMSUNG_MESSAGES_PACKAGE, cls));
+                                }
+                            });
+                            WatchModule.safely("push watch SMS app tray update", () -> {
+                                deleteCache.invoke(checker, nodeId);
+                                sendDefaultOne.invoke(checker, nodeId, true);
+                            });
+                        }
+                    });
+                }
+            }
+            sendDefaults.invoke(checker);
+        });
+        watchRefresh = () -> handler.post(refresh);
         module.keepPreferenceListener(prefs, (changed, key) -> {
             if (Config.SMS.equals(key) || Config.SyncCategory.MESSAGES.key.equals(key)) handler.post(refresh);
         });

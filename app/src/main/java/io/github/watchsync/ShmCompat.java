@@ -1,19 +1,38 @@
 package io.github.watchsync;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.telephony.TelephonyManager;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** API 102 port of the package-scoped behavior in SHM Unlocker 1.1.0. */
+/** API 102 port of the package-scoped behavior in SHM Unlocker 1.1.0, plus SHM Sleep Apnea & plugin capability hooks. */
 final class ShmCompat {
+    private static final String TAG = "WatchSync";
     private static final String MODEL = "SM-S928B";
+    static final String SAMSUNG_MESSAGES_PACKAGE = "com.samsung.android.messaging";
+    static final String CAPABILITY_SLEEP = "capability_sleep";
+    static final String CAPABILITY_ECG = "capability_ecg";
+    private static final String SHM_CAPABILITY_ENUM =
+        "com.samsung.android.shealthmonitor.wearable.v2.wearable.wear.node.Capability";
+    private static final String SHM_SLEEP_PROVIDER =
+        "com.samsung.android.shealthmonitor.sleep.provider.SleepContentProvider";
+    private static final String SHM_NO_COMPATIBLE_WATCH_CARD =
+        "com.samsung.android.shealthmonitor.sleep.view.card.onboarding.NoCompatibleWatchCard";
+    private static final String SHM_SELF_SELECTION_CARD =
+        "com.samsung.android.shealthmonitor.sleep.view.card.onboarding.SelfSelectionCard";
     private static final Map<String, String> PROPERTIES = Map.ofEntries(
         Map.entry("ro.csc.countryiso_code", "SG"), Map.entry("ro.csc.sales_code", "XSP"),
         Map.entry("ro.product.manufacturer", "samsung"), Map.entry("ro.product.system.manufacturer", "samsung"),
@@ -31,6 +50,41 @@ final class ShmCompat {
         "com.devadvance.rootcloak", "com.devadvance.rootcloak2", "com.formyhm.hideroot",
         "com.alex.hidemyroot", "com.amphoras.hidemyrootPremium", "rikka.shizuku", "moe.shizuku.privileged.api");
     private static final Set<String> REFRESHED = ConcurrentHashMap.newKeySet();
+    private static volatile Object lastCapabilityCompanion;
+    private static volatile String lastCapabilityBtAddr;
+
+    static String remapSleepCapability(String capability) {
+        return CAPABILITY_SLEEP.equals(capability) ? CAPABILITY_ECG : capability;
+    }
+
+    static boolean shouldSpoofPluginVendor(boolean healthOn, boolean cameraCategoryOn, boolean smsOn) {
+        return healthOn || cameraCategoryOn || smsOn;
+    }
+
+    static boolean shouldSpoofDefaultSmsCapability(boolean smsOn) {
+        return smsOn;
+    }
+
+    static void patchCapabilityExchangeData(Map<Object, Object> data, boolean spoofVendor, boolean spoofSms) {
+        if (data == null) return;
+        if (spoofVendor) {
+            data.put("vender", "samsung");
+        }
+        if (spoofSms) {
+            data.put("defaultAppMessage", SAMSUNG_MESSAGES_PACKAGE);
+        }
+    }
+
+    private static boolean spoofVendorEnabled(SharedPreferences prefs) {
+        return shouldSpoofPluginVendor(
+            Config.enabled(prefs, Config.HEALTH, false),
+            Config.SyncCategory.CAMERA.enabled(prefs),
+            Config.enabled(prefs, Config.SMS, false));
+    }
+
+    private static boolean spoofSmsEnabled(SharedPreferences prefs) {
+        return shouldSpoofDefaultSmsCapability(Config.enabled(prefs, Config.SMS, false));
+    }
 
     static void installPhone(WatchModule module, ClassLoader loader) {
         Map.of("BRAND", "samsung", "MANUFACTURER", "samsung", "MODEL", MODEL,
@@ -84,10 +138,106 @@ final class ShmCompat {
                 });
             }
         });
+        installSleepApneaPhoneUnlock(module, loader);
+    }
+
+    private static void installSleepApneaPhoneUnlock(WatchModule module, ClassLoader loader) {
+        WatchModule.safely("SHM Sleep Apnea capability remap", () -> {
+            Class<?> capEnum = Class.forName(SHM_CAPABILITY_ENUM, true, loader);
+            Object[] constants = capEnum.getEnumConstants();
+            if (constants == null) return;
+            for (Object constant : constants) {
+                if (!"SLEEP".equals(((Enum<?>) constant).name())) continue;
+                for (Field field : capEnum.getDeclaredFields()) {
+                    if (Modifier.isStatic(field.getModifiers()) || field.getType() != String.class) continue;
+                    field.setAccessible(true);
+                    Object current = field.get(constant);
+                    if (current instanceof String cap) {
+                        String remapped = remapSleepCapability(cap);
+                        if (!cap.equals(remapped)) {
+                            field.set(constant, remapped);
+                            Log.i(TAG, "SHM: remapped Capability.SLEEP from " + cap + " to " + remapped);
+                        }
+                    }
+                }
+            }
+        });
+        WatchModule.safely("SHM Sleep Apnea content provider", () -> {
+            Class<?> provider = Reflect.type(loader, SHM_SLEEP_PROVIDER);
+            for (Method method : provider.getDeclaredMethods()) {
+                if (method.getReturnType() != boolean.class || method.getParameterCount() != 0) continue;
+                if ("onCreate".equals(method.getName())) continue;
+                module.hook(method).intercept(chain -> Boolean.TRUE);
+            }
+        });
+        WatchModule.safely("SHM Sleep Apnea onboarding card unlock", () -> {
+            Class<?> noWatchCard = Reflect.type(loader, SHM_NO_COMPATIBLE_WATCH_CARD);
+            Class<?> selfSelectionCard = Reflect.type(loader, SHM_SELF_SELECTION_CARD);
+            Method showConnecting = findSingleBoolVoidMethod(selfSelectionCard);
+            Method setVisibility = View.class.getDeclaredMethod("setVisibility", int.class);
+            module.hook(setVisibility).intercept(chain -> {
+                Object target = chain.getThisObject();
+                if (noWatchCard.isInstance(target) && Integer.valueOf(View.VISIBLE).equals(chain.getArg(0))) {
+                    View card = (View) target;
+                    revealSiblingSelfSelectionCard(card, selfSelectionCard, showConnecting);
+                    return chain.proceed(new Object[]{View.GONE});
+                }
+                return chain.proceed();
+            });
+            if (showConnecting != null) {
+                module.hook(showConnecting).intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (Boolean.TRUE.equals(chain.getArg(0)) && chain.getThisObject() instanceof View view) {
+                        view.postDelayed(() -> WatchModule.safely("SHM Sleep Apnea unlock spinner timeout", () -> {
+                            if (view.isAttachedToWindow()) {
+                                showConnecting.invoke(view, false);
+                            }
+                        }), 2500L);
+                    }
+                    return result;
+                });
+            }
+        });
+    }
+
+    private static Method findSingleBoolVoidMethod(Class<?> cls) {
+        for (Method m : cls.getDeclaredMethods()) {
+            if (!Modifier.isStatic(m.getModifiers())
+                    && m.getReturnType() == void.class
+                    && m.getParameterCount() == 1
+                    && m.getParameterTypes()[0] == boolean.class) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private static void revealSiblingSelfSelectionCard(View noWatchCard, Class<?> selfSelectionCard,
+                                                       Method showConnecting) {
+        WatchModule.safely("SHM Sleep Apnea reveal SelfSelectionCard", () -> {
+            ViewParent parent = noWatchCard.getParent();
+            if (!(parent instanceof ViewGroup group)) return;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (selfSelectionCard.isInstance(child)) {
+                    child.setVisibility(View.VISIBLE);
+                    if (showConnecting != null) showConnecting.invoke(child, false);
+                }
+            }
+        });
+    }
+
+    static void refreshPluginCapability() {
+        Object companion = lastCapabilityCompanion;
+        String address = lastCapabilityBtAddr;
+        if (companion == null || address == null || address.isEmpty()) return;
+        WatchModule.safely("refresh plugin capability exchange", () ->
+            Reflect.invoke(companion, "requestCapabilityExchange", new Class<?>[]{String.class}, address));
     }
 
     @SuppressWarnings("unchecked")
-    static void installPlugin(WatchModule module, ClassLoader loader) {
+    static void installPlugin(WatchModule module, ClassLoader loader, SharedPreferences prefs) {
         WatchModule.safely("SHM watch capability vendor", () -> {
             Class<?> message = Reflect.type(loader,
                 "com.samsung.android.companionservice.capability.CapabilityExchangeMessage");
@@ -96,9 +246,29 @@ final class ShmCompat {
                 Object result = chain.proceed();
                 WatchModule.safely("SHM capability record", () -> {
                     Object data = Reflect.invoke(chain.getThisObject(), "getData", new Class<?>[0]);
-                    if (data instanceof Map<?, ?> map) ((Map<Object, Object>) map).put("vender", "samsung");
+                    if (data instanceof Map<?, ?> map) {
+                        patchCapabilityExchangeData((Map<Object, Object>) map,
+                            spoofVendorEnabled(prefs), spoofSmsEnabled(prefs));
+                    }
                 });
                 return result;
+            });
+            WatchModule.safely("plugin capability sender patch", () -> {
+                Class<?> sender = Reflect.type(loader,
+                    "com.samsung.android.companionservice.capability.CapabilityExchangeSender");
+                Method setMessage = Reflect.method(sender, "setCapabilityMessage", message, int.class);
+                module.hook(setMessage).intercept(chain -> {
+                    WatchModule.safely("patch capability exchange payload", () -> {
+                        Object msg = chain.getArg(0);
+                        if (msg == null) return;
+                        Object data = Reflect.invoke(msg, "getData", new Class<?>[0]);
+                        if (data instanceof Map<?, ?> map) {
+                            patchCapabilityExchangeData((Map<Object, Object>) map,
+                                spoofVendorEnabled(prefs), spoofSmsEnabled(prefs));
+                        }
+                    });
+                    return chain.proceed();
+                });
             });
         });
         WatchModule.safely("SHM watch capability refresh", () -> {
@@ -113,8 +283,12 @@ final class ShmCompat {
                             "isConnected", new Class<?>[0]))) return;
                     Object instance = chain.getThisObject();
                     String address = (String) Reflect.get(instance, "mLastestConnectedBtAddr");
-                    if (address != null && !address.isEmpty() && REFRESHED.add(address)) {
-                        Reflect.invoke(instance, "requestCapabilityExchange", new Class<?>[]{String.class}, address);
+                    if (address != null && !address.isEmpty()) {
+                        lastCapabilityCompanion = instance;
+                        lastCapabilityBtAddr = address;
+                        if (spoofVendorEnabled(prefs) && REFRESHED.add(address)) {
+                            Reflect.invoke(instance, "requestCapabilityExchange", new Class<?>[]{String.class}, address);
+                        }
                     }
                 });
                 return result;

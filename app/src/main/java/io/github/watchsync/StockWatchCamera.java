@@ -9,11 +9,17 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Adapter for the stock Watch7 Camera Controller's signed Data Layer protocol. */
@@ -64,6 +70,10 @@ final class StockWatchCamera {
     }
 
     static String buildWatchAppEnablePayload(String packageName) {
+        return buildWatchAppEnablePayload(packageName, "");
+    }
+
+    static String buildWatchAppEnablePayload(String packageName, String className) {
         try {
             return new JSONObject()
                 .put("msgId", "app_enable")
@@ -71,10 +81,103 @@ final class StockWatchCamera {
                 .put("data", new JSONObject()
                     .put("requestEnableStatus", true)
                     .put("packageName", packageName)
-                    .put("className", ""))
+                    .put("className", className == null ? "" : className))
                 .toString();
         } catch (org.json.JSONException impossible) {
             throw new AssertionError(impossible);
+        }
+    }
+
+    static String buildWatchAppsListRequestPayload() {
+        try {
+            return new JSONObject()
+                .put("msgId", "wappslist")
+                .put("msgType", 0)
+                .put("data", "")
+                .toString();
+        } catch (org.json.JSONException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    static String findWatchAppClassName(String watchAppsJson, String packageName) {
+        if (watchAppsJson == null || watchAppsJson.isEmpty() || packageName == null || packageName.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONArray array = new JSONArray(watchAppsJson);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.optJSONObject(i);
+                if (item == null) continue;
+                if (packageName.equals(item.optString("packageName"))) {
+                    String cls = item.optString("className", "");
+                    if (!cls.isEmpty()) return cls;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    static String discoverWatchAppClassName(Context context, String packageName) {
+        if (context == null || packageName == null) return null;
+        try {
+            File appsDir = context.getDir("apps", Context.MODE_PRIVATE);
+            if (appsDir == null || !appsDir.isDirectory()) return null;
+            File[] children = appsDir.listFiles();
+            if (children == null) return null;
+            for (File child : children) {
+                File listFile = child.isDirectory() ? new File(child, "WatchApps_AppsList.txt") : child;
+                if (!listFile.isFile() || !"WatchApps_AppsList.txt".equals(listFile.getName())) continue;
+                String json = new String(Files.readAllBytes(listFile.toPath()), StandardCharsets.UTF_8);
+                String found = findWatchAppClassName(json, packageName);
+                if (found != null) return found;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    static List<String> enableClassNamesForPackage(String packageName, String discoveredClassName) {
+        Set<String> names = new LinkedHashSet<>();
+        if (discoveredClassName != null && !discoveredClassName.isEmpty()) {
+            names.add(discoveredClassName);
+        } else if (WATCH_CAMERA_PACKAGE.equals(packageName)) {
+            names.add("com.samsung.android.watch.cameracontroller.ui.preview.PreviewActivity");
+            names.add("com.samsung.android.watch.cameracontroller.CameraControllerActivity");
+            names.add("com.samsung.android.watch.cameracontroller.MainActivity");
+        }
+        names.add("");
+        return new ArrayList<>(names);
+    }
+
+    static boolean isWatchAppEnabledResponse(String json, String packageName) {
+        if (json == null || packageName == null) return false;
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONObject data = root.optJSONObject("data");
+            if (data == null) return false;
+            return packageName.equals(data.optString("packageName")) && data.optBoolean("isEnabled", false);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    void onWatchAppEnableResponse(String sourceNodeId, String json) {
+        if (json == null) return;
+        if (json.contains(WATCH_CAMERA_PACKAGE) || json.contains(ShmCompat.SAMSUNG_MESSAGES_PACKAGE)) {
+            Log.i("WatchSync", "Watch app_enable response from " + sourceNodeId + ": " + json);
+        }
+        if (wantsWatchAppEnabled() && sourceNodeId != null && !sourceNodeId.isEmpty()
+                && isWatchAppEnabledResponse(json, WATCH_CAMERA_PACKAGE)) {
+            executor.execute(() -> WatchModule.safely("advertise camera after watch app_enable", () -> {
+                wear.sendTo(sourceNodeId, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+                executor.schedule(() -> WatchModule.safely("re-advertise camera after watch app_enable", () -> {
+                    if (wantsWatchAppEnabled()) {
+                        wear.sendTo(sourceNodeId, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+                    }
+                }), 1500, TimeUnit.MILLISECONDS);
+            }));
         }
     }
 
@@ -143,14 +246,28 @@ final class StockWatchCamera {
             wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
         if (target == null) return;
         if (session != 0 && !target.equals(node)) stop(true);
-        WatchModule.safely("re-enable watch camera controller package", () ->
-            wear.sendTo(target, WATCH_APPS_PACKAGES_PATH, buildWatchAppEnablePayload(WATCH_CAMERA_PACKAGE)));
+        ShmCompat.refreshPluginCapability();
+        String discoveredClass = discoverWatchAppClassName(context, WATCH_CAMERA_PACKAGE);
+        if (discoveredClass == null) {
+            WatchModule.safely("request watch apps list for camera className", () ->
+                wear.sendTo(target, WATCH_APPS_PACKAGES_PATH, buildWatchAppsListRequestPayload()));
+        }
+        for (String cls : enableClassNamesForPackage(WATCH_CAMERA_PACKAGE, discoveredClass)) {
+            WatchModule.safely("re-enable watch camera controller package", () ->
+                wear.sendTo(target, WATCH_APPS_PACKAGES_PATH,
+                    buildWatchAppEnablePayload(WATCH_CAMERA_PACKAGE, cls)));
+        }
         wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
         executor.schedule(() -> WatchModule.safely("re-advertise camera controller version", () -> {
             if (wantsWatchAppEnabled()) {
                 wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
             }
         }), 1500, TimeUnit.MILLISECONDS);
+        executor.schedule(() -> WatchModule.safely("re-advertise camera controller version post-enable", () -> {
+            if (wantsWatchAppEnabled()) {
+                wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+            }
+        }), 4500, TimeUnit.MILLISECONDS);
         lastAdvertisedNode = target;
         advertisement.edit().putString("node", target).apply();
         wear.status("camera_gate", "bt_enabled");

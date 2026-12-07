@@ -146,8 +146,8 @@ public final class WatchModule extends XposedModule {
             return;
         }
         if (Config.UNIFIED.equals(pkg)) {
-            if (Config.signed(info, Config.SAMSUNG_SIGNER) && prefs.getBoolean(Config.HEALTH, false)) {
-                ShmCompat.installPlugin(this, loader);
+            if (Config.signed(info, Config.SAMSUNG_SIGNER)) {
+                ShmCompat.installPlugin(this, loader, prefs);
             }
             return;
         }
@@ -229,7 +229,7 @@ public final class WatchModule extends XposedModule {
             return;
         }
         if (Config.WATCH.equals(pkg) && Config.trustedForSync(info, Config.WATCH)) {
-            if (prefs.getBoolean(Config.HEALTH, false)) ShmCompat.installPlugin(this, loader);
+            ShmCompat.installPlugin(this, loader, prefs);
             if (wear == null) {
                 wear = new WearBridge(app, loader, prefs);
                 installWatch(loader, prefs, app);
@@ -346,13 +346,16 @@ public final class WatchModule extends XposedModule {
                 if (StockWatchCamera.shouldBlockStockDisable(isSamsung)) return null;
                 return chain.proceed();
             });
-            // Defense-in-depth: block the static callback that broadcasts "app_disable" to all nodes.
+            // Defense-in-depth: block the static callback and its synthetic bridge that broadcast "app_disable".
             for (Method m : sender.getDeclaredMethods()) {
-                if ("sendMessage$lambda$3".equals(m.getName())) {
+                if ("sendMessage$lambda$3".equals(m.getName())
+                        || ("e".equals(m.getName()) && m.getParameterCount() == 2
+                            && m.getParameterTypes()[0] == Context.class)) {
                     hook(m).intercept(chain -> null);
                 }
             }
             hook(validate).intercept(chain -> {
+                if (wear.stockCamera.wantsWatchAppEnabled()) return Boolean.TRUE;
                 Object result = chain.proceed();
                 if (Boolean.FALSE.equals(result) && Config.enabled(prefs, Config.CAMERA_PROBE, false)) {
                     wear.observeCameraGate();
@@ -362,8 +365,7 @@ public final class WatchModule extends XposedModule {
             safely("camera SupportApi patch", () -> {
                 Class<?> supportApi = Reflect.type(loader,
                     "com.samsung.android.companionapps.cameracontroller.event.SupportApi");
-                hook(Reflect.method(supportApi, "initialize")).intercept(chain -> {
-                    Object res = chain.proceed();
+                Runnable patchSupportApi = () -> safely("apply SupportApi fields", () -> {
                     if (wear.stockCamera.wantsWatchAppEnabled()) {
                         Reflect.field(supportApi, "isSamsungDevice").setBoolean(null, true);
                         Reflect.field(supportApi, "support").setBoolean(null, true);
@@ -371,12 +373,29 @@ public final class WatchModule extends XposedModule {
                         Reflect.field(supportApi, "oneUiVersion").setInt(null,
                             Integer.parseInt(CameraPreviewWire.BLUETOOTH_PHONE_VERSION));
                     }
+                });
+                hook(Reflect.method(supportApi, "initialize")).intercept(chain -> {
+                    Object res = chain.proceed();
+                    patchSupportApi.run();
                     return res;
                 });
+                patchSupportApi.run();
+            });
+            safely("watch app_enable response observer", () -> {
+                Class<?> handler = Reflect.type(loader,
+                    "com.samsung.android.companionservice.watchapps.handler.WatchAppsWearableMessageHandler");
+                hook(Reflect.method(handler, "processAppEnableStatusUpdateResponse", String.class, String.class))
+                    .intercept(chain -> {
+                        Object res = chain.proceed();
+                        if (chain.getArg(0) instanceof String json && chain.getArg(1) instanceof String nodeId) {
+                            wear.stockCamera.onWatchAppEnableResponse(nodeId, json);
+                        }
+                        return res;
+                    });
             });
         });
         installFeature("watch battery widget bridge", () -> WatchBatteryBridge.installPlugin(this, loader, app));
-        safely("native Xiaomi SMS", () -> MessagesBridge.install(this, loader, app, prefs));
+        safely("native Xiaomi SMS", () -> MessagesBridge.install(this, loader, app, prefs, wear));
         safely("native calendar", () -> CalendarBridge.install(this, loader, app, prefs));
         installFeature("Android gallery albums", () -> GalleryAlbums.install(this, loader, app));
         installFeature("Xiaomi todos", () -> ReminderBridge.installPlugin(this, app, loader, prefs));
