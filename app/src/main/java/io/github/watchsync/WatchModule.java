@@ -543,9 +543,11 @@ public final class WatchModule extends XposedModule {
     static void safely(String name, Checked action) {
         try { action.run(); }
         catch (Exception | LinkageError e) {
-            if (name.contains("camera") || name.contains("Camera")) DiagnosticLog.cameraError(name, e);
-            else if (name.contains("Health") || name.contains("health")) DiagnosticLog.healthError(name, e);
-            Log.w(TAG, name, e);
+            Throwable cause = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null
+                ? e.getCause() : e;
+            if (name.contains("camera") || name.contains("Camera")) DiagnosticLog.cameraError(name, cause);
+            else if (name.contains("Health") || name.contains("health")) DiagnosticLog.healthError(name, cause);
+            Log.w(TAG, name, cause);
         }
     }
 

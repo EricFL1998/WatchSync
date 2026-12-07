@@ -193,12 +193,9 @@ final class StockWatchCamera {
         if (wantsWatchAppEnabled() && sourceNodeId != null && !sourceNodeId.isEmpty()
                 && isWatchAppEnabledResponse(json, WATCH_CAMERA_PACKAGE)) {
             executor.execute(() -> WatchModule.safely("advertise camera after watch app_enable", () -> {
-                wear.sendTo(sourceNodeId, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
-                executor.schedule(() -> WatchModule.safely("re-advertise camera after watch app_enable", () -> {
-                    if (wantsWatchAppEnabled()) {
-                        wear.sendTo(sourceNodeId, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
-                    }
-                }), 1500, TimeUnit.MILLISECONDS);
+                sendVersion(sourceNodeId, "app_enable", 2);
+                executor.schedule(() -> WatchModule.safely("re-advertise camera after watch app_enable", () ->
+                    sendVersion(sourceNodeId, "app_enable-delayed", 1)), 1500, TimeUnit.MILLISECONDS);
             }));
         }
     }
@@ -283,17 +280,11 @@ final class StockWatchCamera {
                 wear.sendTo(target, WATCH_APPS_PACKAGES_PATH,
                     buildWatchAppEnablePayload(WATCH_CAMERA_PACKAGE, cls)));
         }
-        wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
-        executor.schedule(() -> WatchModule.safely("re-advertise camera controller version", () -> {
-            if (wantsWatchAppEnabled()) {
-                wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
-            }
-        }), 1500, TimeUnit.MILLISECONDS);
-        executor.schedule(() -> WatchModule.safely("re-advertise camera controller version post-enable", () -> {
-            if (wantsWatchAppEnabled()) {
-                wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
-            }
-        }), 4500, TimeUnit.MILLISECONDS);
+        sendVersion(target, "initial", 1);
+        executor.schedule(() -> WatchModule.safely("re-advertise camera controller version", () ->
+            sendVersion(target, "delayed", 1)), 1500, TimeUnit.MILLISECONDS);
+        executor.schedule(() -> WatchModule.safely("re-advertise camera controller version post-enable", () ->
+            sendVersion(target, "post-enable", 1)), 4500, TimeUnit.MILLISECONDS);
         lastAdvertisedNode = target;
         advertisement.edit().putString("node", target).apply();
         wear.status("camera_gate", "bt_enabled");
@@ -597,6 +588,30 @@ final class StockWatchCamera {
         request.putBoolean("close_camera", true);
         SyncProvider.call(context, "camera_preview_end", null, request);
         wear.status("camera_preview", "closed");
+    }
+
+    private void sendVersion(String preferred, String reason, int retries) {
+        if (!wantsWatchAppEnabled()) return;
+        try {
+            Set<String> connected = wear.nodes();
+            String target = connected.contains(preferred) ? preferred : selectAdvertiseTarget(connected,
+                wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY),
+                wear.capabilityNodes(WearBridge.ALARM_CAPABILITY));
+            if (target == null) {
+                DiagnosticLog.camera("advertise_wait", reason + ": no connected watch");
+                return;
+            }
+            if (!target.equals(preferred)) {
+                DiagnosticLog.camera("advertise_version", reason + ": follow current node");
+            }
+            wear.sendTo(target, OOBE_PATH, CameraPreviewWire.BLUETOOTH_PHONE_VERSION);
+        } catch (Exception | LinkageError error) {
+            DiagnosticLog.cameraError("advertise_version_" + reason, error);
+            if (retries > 0) {
+                executor.schedule(() -> safe(() -> sendVersion(null, reason, retries - 1)),
+                    2, TimeUnit.SECONDS);
+            }
+        }
     }
 
     private void send(String source, String command, String value) throws Exception {
