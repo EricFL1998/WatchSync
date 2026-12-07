@@ -24,6 +24,8 @@ final class XiaomiWeather {
     static final String SOURCE_STATUS = "source_status";
     static final String WAITING_SOURCE = "weather_waiting_source";
     static final String READ_ERROR = "weather_read_error";
+    static final String NATIVE_SOURCE_UNSUPPORTED = "weather_native_source_unsupported";
+    private static final String NATIVE_ENTRY_KEY = "hyperos_uicomponent_entry";
     private static final String AUTHORITY = "weather";
     private static final String PROVIDER = "com.miui.weather2.providers.WeatherProvider";
     private static final String READ_SNAPSHOT = BuildConfig.APPLICATION_ID + ".read_xiaomi_weather";
@@ -114,13 +116,16 @@ final class XiaomiWeather {
     }
 
     static Bundle request(Context context) {
-        var owner = context.getPackageManager().resolveContentProvider(AUTHORITY, 0);
+        var owner = context.getPackageManager().resolveContentProvider(AUTHORITY,
+            android.content.pm.PackageManager.GET_META_DATA);
         if (owner == null || !Config.WEATHER_APP.equals(owner.packageName) || !PROVIDER.equals(owner.name)) {
             return status(WAITING_SOURCE);
         }
         try {
             Bundle response = context.getContentResolver().call(AUTHORITY, READ_SNAPSHOT, null, null);
-            return response == null || response.isEmpty() ? status(WAITING_SOURCE) : response;
+            if (response != null && !response.isEmpty()) return response;
+            boolean nativeProvider = owner.metaData != null && owner.metaData.containsKey(NATIVE_ENTRY_KEY);
+            return status(nativeProvider ? NATIVE_SOURCE_UNSUPPORTED : WAITING_SOURCE);
         } catch (RuntimeException unavailable) {
             return status(READ_ERROR);
         }

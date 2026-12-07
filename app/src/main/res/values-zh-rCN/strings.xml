@@ -171,6 +171,7 @@
     <string name="weather_waiting_bridge">等待手机天气桥接启动</string>
     <string name="xiaomi_weather_source_scope">在 LSPosed 为 Watch Sync 勾选「小米天气」，然后重启小米天气。</string>
     <string name="weather_waiting_source">等待小米天气取数钩子启动</string>
+    <string name="weather_native_source_unsupported">此版本的小米天气使用原生取数接口，当前无法同步。</string>
     <string name="weather_read_error">小米天气缓存读取失败</string>
     <string name="weather_waiting_forecast">等待小米天气的完整预报</string>
     <string name="weather_queued">预报已加入手表同步队列</string>
@@ -200,6 +201,9 @@
     <string name="camera_preview_streaming">已向手表发送预览画面。</string>
     <string name="camera_preview_failed">预览已断开或无法启动。重新打开相机控制器可重试。</string>
     <string name="camera_preview_pairing">正在等待已配对的 Galaxy Watch，请在 Galaxy Wearable 中检查连接。</string>
+    <string name="camera_preview_bg_denied">Galaxy Watch 插件缺少后台弹出界面权限，可在下方修复。</string>
+    <string name="camera_fix_bg_launch">允许手表插件后台打开相机</string>
+    <string name="camera_fix_bg_launch_summary">执行一键配置，自动授予悬浮窗与 HyperOS 后台弹出界面权限</string>
     <string name="camera_preview_advertised">已向手表发送蓝牙相机支持信息。</string>
     <string name="camera_open">从手表打开小米相机</string>
     <string name="camera_open_summary">手机解锁时收到手表的打开相机请求，且系统允许启动时，将打开小米相机。</string>

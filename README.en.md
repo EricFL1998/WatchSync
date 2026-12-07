@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.50.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.60.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -72,7 +72,7 @@ For shifts, select **Xiaomi Calendar** and **Galaxy Watch Plugin** in LSPosed. R
 
 For recordings, select **Xiaomi Recorder** and **Galaxy Watch Plugin** in LSPosed. Enable **Sync → Xiaomi system apps → Import watch recordings**, open Xiaomi Recorder, and use the stock Samsung transfer on the watch. Watch Sync handles a file after the plugin finishes the transfer and checks its contents before adding a copy to Xiaomi Recorder's library. Imports are one-way and deduplicated. The Samsung transfer remains available if the import cannot access the file. Unavailable import metadata expires after seven days. A verified file with no playable audio is cleared from the import queue. Access after a phone reboot needs paired-device validation.
 
-System apps includes an opt-in preview for Xiaomi Weather. It validates saved-city order and current, hourly, and daily forecasts, including Samsung’s icon codes and condition text. Weather delivery is paused because Samsung’s remote mode replaces the watch city list and has no verified recovery path that preserves the list. On upgrade the module checks for its own legacy phone data item and retires it when ownership can be confirmed. A watch previously switched to remote mode may still need a recovery path that preserves saved cities.
+Xiaomi Weather versions that use the native forecast provider, such as 18.0.1.4-R, are currently unsupported. Watch Sync displays this status in the Sync screen.
 
 ### Xiaomi Notes to-dos
 
@@ -86,7 +86,7 @@ The adapter uses a scoped Notes process and a caller-checked bridge. Failed read
 
 1. Select **Galaxy Watch Plugin** and **Xiaomi Camera** in LSPosed. The stock watch controller must support Bluetooth preview.
 2. Grant **Nearby devices** to the Galaxy Watch plugin and Xiaomi Camera. On the phone, open **Sync → Camera Controller** and enable **Stock Camera Controller (Bluetooth beta)**. Once the bonded watch is reachable, the module sends the controller-specific Bluetooth compatibility value. You can open **Watch camera diagnostics** to check whether it was sent.
-3. Keep the phone unlocked. Open **Camera Controller** on the watch. If HyperOS blocks the phone app from opening in the background, open Xiaomi Camera yourself and leave it in **Photo** mode. Reopen the stock watch controller after a failed session.
+3. Unlock the phone and open **Camera Controller** on the watch. Exiting the watch controller closes the phone camera opened for that session. If HyperOS blocks background launch, repair the Galaxy Watch plugin’s background launch permission from the Sync screen, or open Xiaomi Camera yourself and leave it in **Photo** mode.
 4. Look for the live image and take one test photo on the watch. Confirm it appears in Xiaomi Gallery. Lock the phone or leave Camera and verify the preview stops.
 
 The beta reads the active Xiaomi preview surface and sends its centre crop as 640×640 H.264 over the bonded watch’s Bluetooth media channel. A separate control connection handles keepalive, pause, resume, keyframes and teardown. It closes when the camera loses focus, the device locks, the watch exits, or the feature is turned off. Preview data travels directly over Bluetooth. The module uses Xiaomi Camera’s Photo shutter and reports success after its capture callback. Wi-Fi Display, watch zoom and focus controls, video recording controls, and thumbnail transfer remain outside this adapter.

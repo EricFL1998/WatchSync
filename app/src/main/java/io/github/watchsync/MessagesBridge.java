@@ -33,11 +33,9 @@ final class MessagesBridge {
         return nonSamsungHost || smsEnabled;
     }
 
-    static long resolveInitialSyncTime(long storedTime, long nowMs, boolean hasSyncedBefore) {
-        if (hasSyncedBefore) return storedTime;
+    static long resolveSmsQueryTime(long storedTime, long nowMs) {
         long cutoff = Math.max(0L, nowMs - INITIAL_SMS_BACKFILL_MS);
-        if (storedTime <= 0L || storedTime > cutoff) return cutoff;
-        return storedTime;
+        return storedTime <= 0L ? cutoff : Math.min(storedTime, cutoff);
     }
 
     static void patchDefaultSmsRequestJson(JSONObject json, boolean ready) {
@@ -141,18 +139,23 @@ final class MessagesBridge {
                 .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
             Class<?> syncPref = Reflect.type(loader,
                 "com.samsung.android.companionapps.message.sync.WatchSyncPreference");
-            Method hasLastSmsSyncTime = Reflect.method(syncPref, "hasLastSmsSyncTime");
             module.hook(Reflect.method(syncPref, "isMessageWatchInstalled"))
                 .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
             module.hook(Reflect.method(syncPref, "isMessageAppEnabled"))
                 .intercept(chain -> nativeReady(context, prefs) ? Boolean.TRUE : chain.proceed());
-            WatchModule.safely("backfill initial watch SMS sync cutoff", () ->
-                module.hook(Reflect.method(syncPref, "getMessageSyncTime", long.class)).intercept(chain -> {
-                    Object result = chain.proceed();
-                    if (!(result instanceof Long stored) || !nativeReady(context, prefs)) return result;
-                    boolean syncedBefore = Boolean.TRUE.equals(hasLastSmsSyncTime.invoke(chain.getThisObject()));
-                    return resolveInitialSyncTime(stored, System.currentTimeMillis(), syncedBefore);
-                }));
+            WatchModule.safely("include recent messages in watch sync", () -> {
+                var condition = Reflect.type(loader,
+                    "com.samsung.android.companionapps.message.sync.WatchSyncCondition");
+                var date = Reflect.field(condition, "mDate");
+                module.hook(Reflect.method(condition, "create", int.class, String.class, syncPref))
+                    .intercept(chain -> {
+                        Object result = chain.proceed();
+                        if (result != null && nativeReady(context, prefs)) {
+                            date.setLong(result, resolveSmsQueryTime(date.getLong(result), System.currentTimeMillis()));
+                        }
+                        return result;
+                    });
+            });
         });
         // Samsung asks for sim_slot, reserved, and Samsung-only WHERE columns Xiaomi's provider does not have.
         // Rewrite the WHERE clause and query the columns Xiaomi has, then fill in missing columns in the cursor.
@@ -181,6 +184,27 @@ final class MessagesBridge {
             Object cursor = chain.proceed(args);
             return wrapCursor && cursor instanceof android.database.Cursor source
                 ? new SmsColumnCursor(source, asked) : cursor;
+        });
+        WatchModule.safely("observe watch Messages transport", () -> {
+            var client = Reflect.type(loader,
+                "com.samsung.android.companionapps.message.communication.WearClientManager");
+            module.hook(Reflect.method(client, "sendDataToOneDevice", long.class, String.class,
+                String.class, String.class)).intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (nativeReady(context, prefs) && "AlertMessageInd".equals(chain.getArg(1))) {
+                        Log.i("WatchSync", "Watch Messages batch submitted");
+                    }
+                    return result;
+                });
+            var acknowledgement = Reflect.type(loader,
+                "com.samsung.android.companionapps.message.communication.datamodel.AckStatus");
+            module.hook(Reflect.method(acknowledgement, "getType")).intercept(chain -> {
+                Object result = chain.proceed();
+                if (nativeReady(context, prefs) && "AlertMessageInd".equals(result)) {
+                    Log.i("WatchSync", "Watch Messages batch acknowledged");
+                }
+                return result;
+            });
         });
         Method postSync = Reflect.method(sync, "post", android.content.Intent.class);
         var handler = new Handler(Looper.getMainLooper());

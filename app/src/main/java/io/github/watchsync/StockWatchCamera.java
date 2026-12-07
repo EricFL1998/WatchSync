@@ -356,7 +356,11 @@ final class StockWatchCamera {
                 case "request-current-states" -> { if ("streaming".equals(phase)) publishCurrentState(); return; }
                 case "notify-camera-controller-app-paused" -> { paused = true; return; }
                 case "notify-camera-controller-app-resumed" -> { paused = false; return; }
-                case "request-camera-terminate", "notify-camera-controller-app-terminated", "request-wfd-disconnect" -> {
+                case "request-camera-terminate", "notify-camera-controller-app-terminated" -> {
+                    stop(false, true);
+                    return;
+                }
+                case "request-wfd-disconnect" -> {
                     stop(false);
                     return;
                 }
@@ -421,7 +425,7 @@ final class StockWatchCamera {
             if (session == token && phase.isEmpty()) {
                 Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
                 if (state != null && state.getLong("session") == token && state.getString("phase", "").isEmpty()) {
-                    wear.openXiaomiCamera(issued, true);
+                    wear.openXiaomiCamera(issued, token);
                 }
             }
         });
@@ -525,9 +529,14 @@ final class StockWatchCamera {
     }
 
     private void stop(boolean tellWatch) throws Exception {
+        stop(tellWatch, false);
+    }
+
+    private void stop(boolean tellWatch, boolean closeCamera) throws Exception {
         String target = node;
         Bundle request = new Bundle();
         request.putLong("session", session);
+        request.putBoolean("close_camera", closeCamera);
         session = 0;
         node = null;
         phase = "";

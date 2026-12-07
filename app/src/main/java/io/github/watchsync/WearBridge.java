@@ -876,7 +876,7 @@ final class WearBridge {
             if ((!diagnose && !shutter && !open) || !nodes().contains(source)) return;
             if (diagnose) status("camera", stage);
             if ((!shutter && !open) || !hasCameraCapability(source)) return;
-            if (open) openXiaomiCamera(issued, false);
+            if (open) openXiaomiCamera(issued, 0L);
             if (shutter) {
                 var request = new Bundle();
                 request.putLong("issued", issued);
@@ -885,7 +885,26 @@ final class WearBridge {
         }));
     }
 
-    void openXiaomiCamera(long issued, boolean preview) {
+    static boolean hasBackgroundLaunchAccess(Context context) {
+        if (context == null) return false;
+        if (!Settings.canDrawOverlays(context)) return false;
+        try {
+            android.app.AppOpsManager ops = context.getSystemService(android.app.AppOpsManager.class);
+            if (ops != null) {
+                var checkOp = android.app.AppOpsManager.class.getMethod(
+                    "checkOpNoThrow", int.class, int.class, String.class);
+                Object mode = checkOp.invoke(ops, 10021, android.os.Process.myUid(), context.getPackageName());
+                if (mode instanceof Integer m && m != android.app.AppOpsManager.MODE_ALLOWED) {
+                    return false;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
+        return true;
+    }
+
+    void openXiaomiCamera(long issued, long previewSession) {
+        boolean preview = previewSession > 0L;
         Bundle support = SyncProvider.call(context, "camera_supported", null, null);
         long now = SystemClock.elapsedRealtimeNanos();
         boolean fresh = preview ? issued > 0 && now >= issued && now - issued <= 8_000_000_000L
@@ -895,6 +914,10 @@ final class WearBridge {
                 || !fresh || now - lastCameraLaunch < 1_000_000_000L
                 || !CameraShutterBridge.canUseCameraNow(context)) return;
         lastCameraLaunch = now;
+        if (!hasBackgroundLaunchAccess(context)) {
+            Log.w("WatchSync", "Galaxy Watch plugin lacks background camera launch permission");
+            status("camera_preview", "bg_launch_denied");
+        }
         Intent intent = new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
             .setClassName(Config.CAMERA, "com.android.camera.Camera")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -906,6 +929,7 @@ final class WearBridge {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
                     | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         }
+        if (preview) intent.putExtra(CameraShutterBridge.EXTRA_WATCH_SESSION, previewSession);
         try {
             context.startActivity(intent);
         } catch (RuntimeException e) {

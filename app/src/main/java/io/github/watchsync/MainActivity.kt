@@ -647,8 +647,16 @@ class MainActivity : ComponentActivity() {
                                         "streaming" -> R.string.camera_preview_streaming
                                         "failed" -> R.string.camera_preview_failed
                                         "pairing" -> R.string.camera_preview_pairing
+                                        "bg_launch_denied" -> R.string.camera_preview_bg_denied
                                         else -> R.string.camera_preview_waiting_watch
                                     }))
+                            }
+                            if (notificationsAvailable && runtime.cameraPreview == "bg_launch_denied") {
+                                ArrowPreference(
+                                    title = getString(R.string.camera_fix_bg_launch),
+                                    summary = getString(R.string.camera_fix_bg_launch_summary),
+                                    onClick = { PairingSetup.prepare(this@MainActivity, preferences) { checkSetup() } },
+                                )
                             }
                             Feature(preferences, Config.CAMERA_OPEN, getString(R.string.camera_open),
                                 if (cameraSupported) getString(R.string.camera_open_summary)
@@ -694,6 +702,7 @@ class MainActivity : ComponentActivity() {
                             if (weatherEnabled || runtime.weather == "weather_restore_pending") {
                                 BasicComponent(title = getString(when (runtime.weather) {
                                     XiaomiWeather.WAITING_SOURCE -> R.string.weather_waiting_source
+                                    XiaomiWeather.NATIVE_SOURCE_UNSUPPORTED -> R.string.weather_native_source_unsupported
                                     XiaomiWeather.READ_ERROR -> R.string.weather_read_error
                                     "waiting_forecast" -> R.string.weather_waiting_forecast
                                     "weather_queued" -> R.string.weather_queued

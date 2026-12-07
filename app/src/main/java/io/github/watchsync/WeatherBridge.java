@@ -142,7 +142,7 @@ final class WeatherBridge {
                 || (current && !forecast.getBoolean("current_location"))) {
             String source = forecast == null ? null : forecast.getString(XiaomiWeather.SOURCE_STATUS);
             String status = XiaomiWeather.WAITING_SOURCE.equals(source) || XiaomiWeather.READ_ERROR.equals(source)
-                ? source : "waiting_forecast";
+                || XiaomiWeather.NATIVE_SOURCE_UNSUPPORTED.equals(source) ? source : "waiting_forecast";
             transport.status("weather", status);
             return false;
         }

@@ -93,6 +93,13 @@ public class StockWatchCompatibilityTest {
         assertFalse(XiaomiWeather.matchesWeatherProvider(null, null));
     }
 
+    @Test public void watchExitOnlyClosesTheCameraOpenedByThatSession() {
+        assertTrue(CameraShutterBridge.isWatchCameraClose(52, 52));
+        assertFalse(CameraShutterBridge.isWatchCameraClose(0, 52));
+        assertFalse(CameraShutterBridge.isWatchCameraClose(52, 51));
+        assertFalse(CameraShutterBridge.isWatchCameraClose(52, 0));
+    }
+
     @Test public void enablesWatchCameraControllerWhenCameraCategoryIsActiveWithoutBluetoothPreview() throws Exception {
         assertTrue(StockWatchCamera.shouldEnableWatchController(true));
         assertFalse(StockWatchCamera.shouldEnableWatchController(false));
@@ -191,11 +198,10 @@ public class StockWatchCompatibilityTest {
 
         long now = 1_796_600_000_000L;
         long sevenDaysAgo = now - MessagesBridge.INITIAL_SMS_BACKFILL_MS;
-        assertEquals(sevenDaysAgo, MessagesBridge.resolveInitialSyncTime(now - 60_000L, now, false));
-        assertEquals(sevenDaysAgo, MessagesBridge.resolveInitialSyncTime(0L, now, false));
+        assertEquals(sevenDaysAgo, MessagesBridge.resolveSmsQueryTime(now - 60_000L, now));
+        assertEquals(sevenDaysAgo, MessagesBridge.resolveSmsQueryTime(0L, now));
         assertEquals(sevenDaysAgo - 86_400_000L,
-            MessagesBridge.resolveInitialSyncTime(sevenDaysAgo - 86_400_000L, now, false));
-        assertEquals(now - 60_000L, MessagesBridge.resolveInitialSyncTime(now - 60_000L, now, true));
+            MessagesBridge.resolveSmsQueryTime(sevenDaysAgo - 86_400_000L, now));
 
         assertFalse(StockWatchCamera.shouldRestartStaleSession("request-camera-start", "", 500L));
         assertTrue(StockWatchCamera.shouldRestartStaleSession("request-camera-start", "", 3_000L));

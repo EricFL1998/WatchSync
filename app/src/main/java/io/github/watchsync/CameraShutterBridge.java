@@ -18,6 +18,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 final class CameraShutterBridge {
+    static final String EXTRA_WATCH_SESSION = BuildConfig.APPLICATION_ID + ".camera_session";
     private static final int PHOTO_MODE = 163;
     private static final long MIN_SHUTTER_INTERVAL_NS = 750_000_000L;
     private final Context app;
@@ -31,6 +32,8 @@ final class CameraShutterBridge {
     private final Field directPreview;
     private final Handler main = new Handler(Looper.getMainLooper());
     private WeakReference<Activity> focusedCamera = new WeakReference<>(null);
+    private WeakReference<Activity> watchOpenedCamera = new WeakReference<>(null);
+    private long watchOpenedSession;
     private boolean cameraResumed;
     private final Runnable retryPreview = () -> WatchModule.safely("wait for Xiaomi Camera preview", this::updatePreview);
     private final Runnable delayedClosePreview = () -> WatchModule.safely("close Xiaomi Camera preview after pause", () -> {
@@ -56,6 +59,23 @@ final class CameraShutterBridge {
                     bridge.onFocus((Activity) chain.getThisObject(), (Boolean) chain.getArg(0)));
             }
             return result;
+        });
+        WatchModule.safely("track a camera opened by the watch", () -> {
+            owner.hook(Reflect.method(camera, "onCreate", Bundle.class)).intercept(chain -> {
+                if (camera.isInstance(chain.getThisObject())) {
+                    Activity activity = (Activity) chain.getThisObject();
+                    bridge.recordCameraLaunch(activity, activity.getIntent(), false);
+                }
+                return chain.proceed();
+            });
+            owner.hook(Reflect.method(camera, "onNewIntent", Intent.class)).intercept(chain -> {
+                if (camera.isInstance(chain.getThisObject())) {
+                    Activity activity = (Activity) chain.getThisObject();
+                    boolean alreadyResumed = bridge.cameraResumed && bridge.focusedCamera.get() == activity;
+                    bridge.recordCameraLaunch(activity, (Intent) chain.getArg(0), alreadyResumed);
+                }
+                return chain.proceed();
+            });
         });
         WatchModule.safely("track Xiaomi Camera lifecycle", () -> {
             owner.hook(Reflect.method(camera, "onResume")).intercept(chain -> {
@@ -111,6 +131,17 @@ final class CameraShutterBridge {
         previewParent = Reflect.field(camera, "w0");
         gpuPreview = Reflect.field(camera, "x0");
         directPreview = Reflect.field(camera, "y0");
+    }
+
+    private void recordCameraLaunch(Activity camera, Intent intent, boolean alreadyResumed) {
+        long session = intent == null ? 0L : intent.getLongExtra(EXTRA_WATCH_SESSION, 0L);
+        if (session == 0L && watchOpenedCamera.get() == camera) {
+            watchOpenedCamera.clear();
+            watchOpenedSession = 0L;
+        } else if (session > 0L && !alreadyResumed) {
+            watchOpenedCamera = new WeakReference<>(camera);
+            watchOpenedSession = session;
+        }
     }
 
     private void onResume(Activity camera) {
@@ -245,17 +276,28 @@ final class CameraShutterBridge {
         return previewView;
     }
 
+    static boolean isWatchCameraClose(long openedSession, long closedSession) {
+        return openedSession > 0L && openedSession == closedSession;
+    }
+
     private void updatePreview() throws Exception {
         main.removeCallbacks(retryPreview);
-        if (!Config.enabled(prefs, Config.CAMERA_PREVIEW, false)) {
+        if (!Config.enabled(prefs, Config.CAMERA_PREVIEW, false) && watchOpenedSession == 0L) {
             closePreview();
             return;
         }
         Bundle request = SyncProvider.call(app, "camera_preview_request", null, null);
+        if (request != null && isWatchCameraClose(watchOpenedSession, request.getLong("closed_session"))) {
+            Activity camera = watchOpenedCamera.get();
+            watchOpenedCamera.clear();
+            watchOpenedSession = 0L;
+            if (camera != null && !camera.isFinishing() && !camera.isDestroyed()) camera.finish();
+        }
         long token = request == null ? 0 : request.getLong("session");
         if (token == previewToken) return;
         closePreview();
-        if (token == 0 || !BluetoothCameraPreview.bluetoothAllowed(app)) return;
+        if (token == 0 || !Config.enabled(prefs, Config.CAMERA_PREVIEW, false)
+                || !BluetoothCameraPreview.bluetoothAllowed(app)) return;
         long age = SystemClock.elapsedRealtime() - request.getLong("received");
         if (age < 0 || age > 20_000) return;
         if (focusedCamera.get() == null || !cameraResumed) return;

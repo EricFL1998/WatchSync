@@ -173,6 +173,7 @@
     <string name="weather_waiting_bridge">Waiting for the phone weather bridge</string>
     <string name="xiaomi_weather_source_scope">Add Xiaomi Weather to the Watch Sync scope in LSPosed, then restart Xiaomi Weather.</string>
     <string name="weather_waiting_source">Waiting for the Xiaomi Weather hook</string>
+    <string name="weather_native_source_unsupported">This version of Xiaomi Weather uses a native provider. Weather sync is currently unavailable.</string>
     <string name="weather_read_error">Unable to read the Xiaomi Weather cache</string>
     <string name="weather_waiting_forecast">Waiting for complete Xiaomi forecasts</string>
     <string name="weather_queued">Forecast queued for the watch</string>
@@ -202,6 +203,9 @@
     <string name="camera_preview_streaming">Preview frames sent to the watch.</string>
     <string name="camera_preview_failed">Preview disconnected or could not start. Reopen Camera Controller to retry.</string>
     <string name="camera_preview_pairing">Waiting for a bonded Galaxy Watch. Check the connection in Galaxy Wearable.</string>
+    <string name="camera_preview_bg_denied">The Galaxy Watch plugin needs permission to open Camera from the background.</string>
+    <string name="camera_fix_bg_launch">Allow plugin to open Camera in background</string>
+    <string name="camera_fix_bg_launch_summary">Runs One-click setup to grant overlay and HyperOS background pop-up permissions</string>
     <string name="camera_preview_advertised">Bluetooth camera support sent to the watch.</string>
     <string name="camera_open">Open Xiaomi Camera from the watch</string>
     <string name="camera_open_summary">Opens Camera if a watch launch request arrives while the phone is unlocked and Android allows the launch.</string>

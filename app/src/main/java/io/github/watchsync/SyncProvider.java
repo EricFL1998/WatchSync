@@ -48,6 +48,7 @@ public final class SyncProvider extends ContentProvider {
     private final CameraShutterSlot cameraShutter = new CameraShutterSlot();
     private Bundle previewRequest;
     private Bundle previewState;
+    private long cameraClosedSession;
     private IBinder todoEndpoint;
     private long todoPluginReadyAt;
     private SharedPreferences state;
@@ -365,6 +366,7 @@ public final class SyncProvider extends ContentProvider {
                     if (session <= 0 || address == null || !android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)) {
                         throw new IllegalArgumentException("Invalid camera preview target");
                     }
+                    cameraClosedSession = 0L;
                     previewRequest = new Bundle();
                     previewRequest.putLong("session", session);
                     previewRequest.putString("address", address);
@@ -375,16 +377,21 @@ public final class SyncProvider extends ContentProvider {
                 }
                 case "camera_preview_end" -> {
                     require(plugin);
-                    if (previewRequest != null && previewRequest.getLong("session") == extras.getLong("session")) {
+                    long session = extras.getLong("session");
+                    if (previewRequest != null && previewRequest.getLong("session") == session) {
+                        cameraClosedSession = extras.getBoolean("close_camera") ? session : 0L;
                         previewRequest = null;
                         previewState = null;
-                        cameraShutter.cancel(extras.getLong("session"));
+                        cameraShutter.cancel(session);
                         notifyAt(CAMERA_EVENT);
                     }
                 }
                 case "camera_preview_request" -> {
                     require(camera);
-                    return previewRequest == null ? Bundle.EMPTY : new Bundle(previewRequest);
+                    if (previewRequest != null) return new Bundle(previewRequest);
+                    Bundle result = new Bundle();
+                    result.putLong("closed_session", cameraClosedSession);
+                    return result;
                 }
                 case "camera_preview_state" -> {
                     require(plugin);
