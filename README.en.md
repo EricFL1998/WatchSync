@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.72.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.80.0. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -89,7 +89,7 @@ The adapter uses a scoped Notes process and a caller-checked bridge. Failed read
 
 ### Camera Controller
 
-1. Select **Galaxy Watch Plugin** and **Xiaomi Camera** in LSPosed. The stock watch controller must support Bluetooth preview.
+1. Select **Galaxy Watch Plugin** and **Xiaomi Camera** in LSPosed. The stock watch controller must support Bluetooth preview. The adapter supports both the legacy `g2()` entry and the Camera 6.8 `ms().o` current-module path, and falls back to locating a valid preview Surface when preview fields change.
 2. Grant **Nearby devices** to the Galaxy Watch plugin and Xiaomi Camera. On the phone, open **Sync → Camera Controller** and enable **Stock Camera Controller (Bluetooth beta)**. Once the bonded watch is reachable, the module sends the controller-specific Bluetooth compatibility value. You can open **Watch camera diagnostics** to check whether it was sent.
 3. Unlock the phone and open **Camera Controller** on the watch. Exiting the watch controller closes the phone camera opened for that session. If HyperOS blocks background launch, repair the Galaxy Watch plugin’s background launch permission from the Sync screen, or open Xiaomi Camera yourself and leave it in **Photo** mode.
 4. Look for the live image and take one test photo on the watch. Confirm it appears in Xiaomi Gallery. Lock the phone or leave Camera and verify the preview stops.
@@ -105,7 +105,7 @@ The beta reads the active Xiaomi preview surface and sends its centre crop as 64
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.72.0 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.80.0 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

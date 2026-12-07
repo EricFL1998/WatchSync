@@ -23,7 +23,7 @@ final class CameraShutterBridge {
     private static final long MIN_SHUTTER_INTERVAL_NS = 750_000_000L;
     private final Context app;
     private final SharedPreferences prefs;
-    private final Method currentModule;
+    private final CameraModuleAccess moduleAccess;
     private final Class<?> photoModule;
     private final Method moduleIndex;
     private final Method keyDown;
@@ -124,13 +124,14 @@ final class CameraShutterBridge {
             throws Exception {
         this.app = app;
         this.prefs = prefs;
-        currentModule = Reflect.method(camera, "g2");
+        moduleAccess = new CameraModuleAccess(camera);
+        DiagnosticLog.camera("camera_module", moduleAccess.usesLegacy() ? "legacy g2" : "ms/o");
         photoModule = Reflect.type(loader, "com.android.camera.module.Camera2Module");
         moduleIndex = Reflect.method(photoModule, "getModuleIndex");
         keyDown = Reflect.method(photoModule, "onKeyDown", int.class, KeyEvent.class);
-        previewParent = Reflect.field(camera, "w0");
-        gpuPreview = Reflect.field(camera, "x0");
-        directPreview = Reflect.field(camera, "y0");
+        previewParent = optionalField(camera, "w0");
+        gpuPreview = optionalField(camera, "x0");
+        directPreview = optionalField(camera, "y0");
     }
 
     static long resolveWatchOpenedSession(long currentSession, boolean sameWatchCamera,
@@ -279,7 +280,7 @@ final class CameraShutterBridge {
         Intent launch = camera.getIntent();
         String action = launch == null ? null : launch.getAction();
         if (!Intent.ACTION_MAIN.equals(action) && !MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA.equals(action)) return null;
-        Object module = currentModule.invoke(camera);
+        Object module = moduleAccess.get(camera);
         if (!photoModule.isInstance(module) || (Integer) moduleIndex.invoke(module) != PHOTO_MODE) return null;
         return module;
     }
@@ -294,20 +295,44 @@ final class CameraShutterBridge {
         if (!Config.enabled(prefs, Config.CAMERA_PREVIEW, false) || !BluetoothCameraPreview.bluetoothAllowed(app)
                 || activePhotoModule(false) == null) return null;
         Activity camera = focusedCamera.get();
-        Object parent = previewParent.get(camera);
-        if (!(parent instanceof android.view.View view)) return null;
+        Object found = previewParent == null ? camera.findViewById(android.R.id.content) : previewParent.get(camera);
+        if (!(found instanceof android.view.View view)) return null;
         boolean preferDirect = Boolean.TRUE.equals(view.getTag());
         SurfaceView primary = validPreviewSurface(camera, view, preferDirect ? directPreview : gpuPreview);
         if (primary != null) return primary;
-        return validPreviewSurface(camera, view, preferDirect ? gpuPreview : directPreview);
+        SurfaceView secondary = validPreviewSurface(camera, view, preferDirect ? gpuPreview : directPreview);
+        if (secondary != null) return secondary;
+        return view instanceof android.view.ViewGroup group ? findPreviewSurface(group) : null;
     }
 
     private static SurfaceView validPreviewSurface(Activity camera, android.view.View parent, Field field)
             throws Exception {
+        if (field == null) return null;
         Object surface = field.get(camera);
         if (!(surface instanceof SurfaceView previewView) || previewView.getParent() != parent
                 || !previewView.isShown() || !previewView.getHolder().getSurface().isValid()) return null;
         return previewView;
+    }
+
+    private static SurfaceView findPreviewSurface(android.view.ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            android.view.View child = group.getChildAt(i);
+            if (child instanceof SurfaceView view && view.isShown() && view.getWidth() > 0 && view.getHeight() > 0
+                    && view.getHolder().getSurface().isValid()) return view;
+            if (child instanceof android.view.ViewGroup nested) {
+                SurfaceView found = findPreviewSurface(nested);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static Field optionalField(Class<?> type, String name) {
+        try {
+            return Reflect.field(type, name);
+        } catch (NoSuchFieldException unavailable) {
+            return null;
+        }
     }
 
     static boolean isWatchCameraClose(long openedSession, long closedSession) {

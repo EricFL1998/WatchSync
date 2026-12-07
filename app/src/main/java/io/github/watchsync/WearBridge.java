@@ -463,7 +463,18 @@ final class WearBridge {
 
     Object notificationSettings(String suffix) throws Exception {
         Class<?> policyType = type("com.samsung.android.companionapps." + suffix);
-        return Reflect.invoke(Reflect.field(policyType, "INSTANCE").get(null), "getInstance", NONE);
+        Object holder;
+        try {
+            holder = Reflect.field(policyType, "INSTANCE").get(null);
+        } catch (NoSuchFieldException unavailable) {
+            holder = Reflect.field(policyType, "Companion").get(null);
+        }
+        try {
+            return Reflect.invoke(holder, "getInstance", NONE);
+        } catch (NoSuchMethodException unavailable) {
+            if (policyType.isInstance(holder)) return holder;
+            throw unavailable;
+        }
     }
 
     String cameraWatchAddress(String node) throws Exception {

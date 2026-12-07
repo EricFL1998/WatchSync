@@ -142,6 +142,7 @@ final class XiaomiHealthData {
                     if (written.size() > 40_000) written.clear();
                     receipt.putBoolean("success", true);
                 } catch (Exception | LinkageError e) {
+                    DiagnosticLog.healthError("xiaomi_write", e);
                     Log.w("WatchSync", "Xiaomi health write pending (" + e.getClass().getSimpleName() + ")");
                 }
                 receipt.putInt("written", changed);

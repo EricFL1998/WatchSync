@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.72.0**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.80.0**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -78,7 +78,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ### 手表原生相机控制器
 
-1. 在 LSPosed 中选择 Galaxy Watch 插件和小米相机。手表端需要支持蓝牙预览的原生相机控制器。
+1. 在 LSPosed 中选择 Galaxy Watch 插件和小米相机。手表端需要支持蓝牙预览的原生相机控制器。适配器同时支持旧版相机的 `g2()` 与新版相机 `6.8` 的 `ms().o` 当前模块入口，并会在预览控件字段变化时自动查找有效预览 Surface。
 2. 为两个手机应用授予 **附近的设备** 权限，并开启 **同步 → 相机控制器 → 原生相机控制器（蓝牙测试版）**。手表连接后，可在相机诊断里查看兼容信息的发送状态。
 3. 解锁手机后打开手表相机控制器。退出手表控制器时，本次联动打开的手机相机会关闭。如果 HyperOS 限制后台打开相机，可在同步页修复 Galaxy Watch 插件的后台弹出界面权限，也可手动打开小米相机并停留在 **拍照** 模式。
 4. 查看手表预览并拍一张照片，确认照片出现在小米相册。锁屏或离开相机后，预览会结束。
@@ -154,7 +154,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.72.0 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.80.0 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
 
 - [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

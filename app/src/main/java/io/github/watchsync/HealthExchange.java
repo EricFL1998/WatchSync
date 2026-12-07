@@ -59,6 +59,7 @@ final class HealthExchange {
         lastScan = -1;
         requested = enabledMask != 0;
         status = "waiting";
+        DiagnosticLog.health("configure", "mask=" + enabledMask + ", saved=" + saved);
         signalSource();
         return saved;
     }
@@ -107,6 +108,7 @@ final class HealthExchange {
         scanUntil = elapsed + REQUEST_TTL;
         capture = new HealthCapture(mask, now);
         status = "reading";
+        DiagnosticLog.health("read_start", "mask=" + mask);
         long current = generation;
         work.schedule(() -> expire(current), REQUEST_TTL, TimeUnit.MILLISECONDS);
         var request = new Bundle();
@@ -134,6 +136,7 @@ final class HealthExchange {
         if (!receipt.getBoolean("success")) {
             clear();
             status = "source_error";
+            DiagnosticLog.health("read_failed", "source_error");
             signalSource();
             return true;
         }
@@ -141,6 +144,7 @@ final class HealthExchange {
         if (incoming == null) return false;
         clear();
         partial = receipt.getBoolean("partial");
+        DiagnosticLog.health("read_finished", "rows=" + incoming.size() + ", partial=" + partial);
         if (incoming.isEmpty()) {
             status = partial ? "source_error" : "no_records";
             signalSource();
@@ -221,10 +225,12 @@ final class HealthExchange {
         if (delivery.cursor() == rows.size()) {
             if (delivery.failed() == rows.size()) status = "destination_error";
             else status = partial || delivery.failed() != 0 ? "written_partial" : "written";
+            DiagnosticLog.health("write", status + ", written=" + delivery.written() + ", failed=" + delivery.failed());
             rows = List.of();
             signalSource();
         } else {
             status = success ? "pending" : "destination_error";
+            if (!success) DiagnosticLog.health("write_failed", "cursor=" + delivery.cursor() + ", failed=" + delivery.failed());
         }
     }
 

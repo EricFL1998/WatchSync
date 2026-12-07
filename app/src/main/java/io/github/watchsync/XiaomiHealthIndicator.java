@@ -38,14 +38,20 @@ final class XiaomiHealthIndicator {
             throws ReflectiveOperationException {
         Class<?> activity = Reflect.type(loader, HOST);
         Class<?> tabClass = Reflect.type(loader, TAB);
-        Object companion = Reflect.field(tabClass, "INSTANCE").get(null);
-        int deviceIndex = (Integer) Reflect.invoke(companion, "getINDEX_DEVICE", new Class<?>[0]);
+        int deviceIndex;
+        try {
+            Object companion = Reflect.field(tabClass, "INSTANCE").get(null);
+            deviceIndex = (Integer) Reflect.invoke(companion, "getINDEX_DEVICE", new Class<?>[0]);
+        } catch (NoSuchFieldException unavailable) {
+            deviceIndex = (Integer) Reflect.method(tabClass, "getINDEX_DEVICE").invoke(null);
+        }
+        final int tabIndex = deviceIndex;
         var currentTab = Reflect.field(activity, "mCurrentTab");
         var instance = new XiaomiHealthIndicator(prefs);
         module.hook(Reflect.method(activity, "onResume")).intercept(chain -> {
             Object result = chain.proceed();
             Activity host = (Activity) chain.getThisObject();
-            instance.resume(host, () -> currentTab.getInt(host) == deviceIndex);
+            instance.resume(host, () -> currentTab.getInt(host) == tabIndex);
             return result;
         });
         module.hook(Reflect.method(activity, "onPause")).intercept(chain -> {
