@@ -145,6 +145,28 @@ public final class PairingRootMain {
                 if (!seen.contains(pkg)) result.put(new JSONObject().put("package", pkg).put("state", "missing"));
             }
         }
+        PackageInfo routines = null;
+        try {
+            routines = pm.getPackageInfo(PairingPolicy.ROUTINES,
+                PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNING_CERTIFICATES);
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        if (routines != null && routines.applicationInfo != null && routines.applicationInfo.enabled
+                && (!boot || prior.contains(PairingPolicy.ROUTINES))) {
+            try {
+                applyBackgroundKeepalive(PairingPolicy.ROUTINES);
+                PowerManager power = context.getSystemService(PowerManager.class);
+                boolean battery = power != null && power.isIgnoringBatteryOptimizations(PairingPolicy.ROUTINES);
+                boolean nativeBattery = miui && hasNoRestrictions(PairingPolicy.ROUTINES);
+                boolean autostart = miui && !boot && requestMiuiPermissions(PairingPolicy.ROUTINES);
+                result.put(new JSONObject().put("package", PairingPolicy.ROUTINES).put("state", "prepared")
+                    .put("background", true).put("battery", battery)
+                    .put("nativeBattery", nativeBattery).put("autostart", autostart));
+                seen.add(PairingPolicy.ROUTINES);
+            } catch (RuntimeException e) {
+                result.put(new JSONObject().put("package", PairingPolicy.ROUTINES).put("state", "failed"));
+            }
+        }
         boolean selfAutostart = false;
         boolean hasPrepared = false;
         for (int i = 0; i < result.length(); i++) {

@@ -19,7 +19,9 @@ import org.json.JSONObject;
 final class RoutinesTransportCodec {
     private static final long SLEEP_MODE_ID = 100L;
     private static final long THEATER_MODE_ID = 105L;
-    private static final int BED_ICON = 24;
+    private static final int BED_ICON = 23;
+    private static final int DND_ICON = 25;
+    private static final int DRIVING_ICON = 9;
     private static final int THEATER_ICON = 226;
     private static final int CUSTOM_MODE_ICON = 229;
     private static final int MAX_UNZIPPED_BYTES = 512 * 1024;
@@ -54,7 +56,7 @@ final class RoutinesTransportCodec {
         for (int i = 0; i < modes.length(); i++) {
             JSONObject mode = modes.getJSONObject(i);
             String sourceId = mode.getString("id");
-            String name = mode.optString("name", sourceId);
+            String name = watchModeName(sourceId, mode.optString("name", sourceId));
             boolean sleep = "bedtime".equals(sourceId) && "BEDTIME".equals(mode.optString("type"));
             boolean theater = HyperModesSource.CINEMA_ID.equals(sourceId);
             if (!includeAll && !((sleep && includeSleep) || (theater && includeCinema))) continue;
@@ -66,7 +68,7 @@ final class RoutinesTransportCodec {
                 .put("id", watchId)
                 .put("display_name", name)
                 .put("is_not_set", false)
-                .put("icon_id", sleep ? BED_ICON : theater ? THEATER_ICON : CUSTOM_MODE_ICON)
+                .put("icon_id", watchModeIcon(sourceId, sleep, theater))
                 .put("icon_layout_color", 0)
                 .put("watch_action_groups", new JSONArray())
                 .put("watch_actions", new JSONArray())
@@ -251,6 +253,20 @@ final class RoutinesTransportCodec {
             if (blocks.getJSONObject(i).getString("typeId").startsWith("trigger_")) return false;
         }
         return true;
+    }
+
+    private static int watchModeIcon(String sourceId, boolean sleep, boolean theater) {
+        if (sleep) return BED_ICON;
+        if (theater) return THEATER_ICON;
+        return switch (sourceId) {
+            case "dnd" -> DND_ICON;
+            case "driving" -> DRIVING_ICON;
+            default -> CUSTOM_MODE_ICON;
+        };
+    }
+
+    static String watchModeName(String sourceId, String fallback) {
+        return ModeNames.resolve(sourceId, fallback);
     }
 
     static long stableId(String namespace, String id) {

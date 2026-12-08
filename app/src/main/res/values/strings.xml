@@ -428,4 +428,5 @@
     <string name="watch_camera_guide_perm_section">Check Nearby devices permissions</string>
     <string name="watch_camera_guide_camera_perm_body">Open Xiaomi Camera app info and confirm Nearby devices permission is allowed.</string>
     <string name="watch_camera_guide_plugin_perm_body">Open Galaxy Watch plugin app info and confirm Nearby devices permission is allowed.</string>
+    <string name="pairing_routines">Sroutine (mode bridge)</string>
 </resources>

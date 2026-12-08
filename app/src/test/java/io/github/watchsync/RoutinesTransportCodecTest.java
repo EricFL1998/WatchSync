@@ -37,7 +37,7 @@ public class RoutinesTransportCodecTest {
         JSONArray modes = list.getJSONArray("modes");
         assertEquals(2, modes.length());
         assertEquals("100", modes.getJSONObject(0).getString("id"));
-        assertEquals(24, modes.getJSONObject(0).getInt("icon_id"));
+        assertEquals(23, modes.getJSONObject(0).getInt("icon_id"));
 
         JSONObject workMode = modes.getJSONObject(1);
         assertEquals("工作模式", workMode.getString("display_name"));

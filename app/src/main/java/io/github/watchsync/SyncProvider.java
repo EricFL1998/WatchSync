@@ -46,6 +46,7 @@ public final class SyncProvider extends ContentProvider {
     private Bundle hyperModesBedtimeCommand;
     private long lastHyperModesCommandAt;
     private long lastHyperModesCinemaCommandAt;
+    private long lastHyperModesWatchModeAt;
     static final String ALLOW_CINEMA = "allow_hypermodes_cinema";
     private long nextCommandId = 0;
     private final CameraShutterSlot cameraShutter = new CameraShutterSlot();
@@ -268,6 +269,22 @@ public final class SyncProvider extends ContentProvider {
                     lastHyperModesCommandAt = time;
                     boolean active = extras.getBoolean("active");
                     hyperModesWorker.execute(() -> dispatchHyperModesMode("bedtime", active, time, ModeSource.BEDTIME));
+                }
+                case "hypermodes_watch_mode" -> {
+                    require(plugin);
+                    if (extras == null) return Bundle.EMPTY;
+                    String modeId = extras.getString("mode_id");
+                    long time = extras.getLong("issued_at");
+                    boolean active = extras.getBoolean("active");
+                    if (modeId == null || modeId.isBlank() || time <= lastHyperModesWatchModeAt
+                            || !HyperModesSource.freshWatchCommand(time, System.currentTimeMillis())) return Bundle.EMPTY;
+                    boolean allowed = state.getBoolean(RoutinesTransportBridge.ALLOW_MODES, false)
+                        || state.getBoolean(RoutinesTransportBridge.ALLOW_SLEEP, false)
+                        || state.getBoolean(ALLOW_CINEMA, false);
+                    if (!allowed) return Bundle.EMPTY;
+                    lastHyperModesWatchModeAt = time;
+                    hyperModesWorker.execute(() ->
+                        dispatchHyperModesMode(modeId, active, time, ModeSource.ROUTINES));
                 }
                 case "hypermodes_queue_cinema" -> {
                     require(plugin);

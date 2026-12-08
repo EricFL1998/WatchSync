@@ -19,6 +19,8 @@ final class PairingPolicy {
     enum Role { WEAR_OS, WEARABLE, MANAGER, HEALTH, OTHER }
     enum Access { SMS, CALENDAR_READ, CALENDAR_WRITE, RECORDINGS, NOTIFICATION_LISTENER, DND }
 
+    static final String ROUTINES = "com.samsung.android.app.routines";
+
     static Role role(String name) {
         if (WEAR_CN.equals(name) || WEAR_GLOBAL.equals(name)) return Role.WEAR_OS;
         if (HOST.equals(name)) return Role.WEARABLE;

@@ -158,6 +158,7 @@ final class RoutinesTransportBridge {
                 sourceMissing = true;
             } else {
                 long now = System.currentTimeMillis();
+                ModeNames.attach(context);
                 RoutinesTransportCodec.ModeCatalog catalog = RoutinesTransportCodec.encodeModes(
                     rawModes, now, allowModes, allowSleep, allowCinema);
                 if (force || !watchConnected || !Objects.equals(lastModesFingerprint, catalog.fingerprint())) {

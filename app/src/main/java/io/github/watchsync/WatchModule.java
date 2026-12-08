@@ -232,6 +232,9 @@ public final class WatchModule extends XposedModule {
             return;
         }
         if (WatchPlugins.isManager(pkg) && Config.trustedForSync(info, pkg)) {
+            if (pkg.equals(processName)) {
+                installFeature("watch mode settings bridge", () -> ModeSettingsHook.install(this, app, loader, prefs));
+            }
             ShmCompat.installPlugin(this, loader, prefs);
             if (wear == null) {
                 wear = new WearBridge(app, loader, prefs);

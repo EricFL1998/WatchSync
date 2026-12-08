@@ -24,7 +24,7 @@ final class ClockStops {
                 && recipients.contains(peer);
         }
     }
-    private record Stop(String peer, String path, String payload, long expires) { }
+    private record Stop(String peer, String path, String payload, long expires, long session, int alarmId) { }
     interface Sender { void send(String peer, String path, String payload) throws Exception; }
 
     private final Map<String, Delivery> active = new HashMap<>();
@@ -49,7 +49,7 @@ final class ClockStops {
             for (int i = 0; i < stops.length(); i++) {
                 JSONObject item = stops.getJSONObject(i);
                 queued.add(new Stop(item.getString("peer"), item.getString("path"), item.getString("payload"),
-                    item.getLong("expires")));
+                    item.getLong("expires"), item.optLong("session", 0L), item.optInt("id", -1)));
             }
         } catch (JSONException invalid) {
             active.clear();
@@ -60,7 +60,7 @@ final class ClockStops {
     Delivery delivery(String path) { return active.get(path); }
 
     boolean recordRecipient(String path, long session, long stamp, int alarmId, String peer) {
-        if (pending(peer, path)) return false;
+        if (blocks(peer, path, session, alarmId)) return false;
         Delivery previous = active.get(path);
         if (previous != null && previous.session() != session) return false;
         Set<String> recipients = new LinkedHashSet<>();
@@ -78,7 +78,8 @@ final class ClockStops {
         if (previous == null) return true;
         Set<Stop> added = new LinkedHashSet<>();
         for (String peer : previous.recipients()) {
-            Stop stop = new Stop(peer, path, payload, now + STOP_TTL_MS);
+            Stop stop = new Stop(peer, path, payload, now + STOP_TTL_MS,
+                previous.session(), previous.alarmId());
             if (queued.add(stop)) added.add(stop);
         }
         if (save()) return true;
@@ -89,6 +90,11 @@ final class ClockStops {
 
     boolean pending(String peer, String path) {
         return queued.stream().anyMatch(item -> item.peer().equals(peer) && item.path().equals(path));
+    }
+
+    boolean blocks(String peer, String path, long session, int alarmId) {
+        return queued.stream().anyMatch(item -> item.peer().equals(peer) && item.path().equals(path)
+            && item.session() == session && item.alarmId() == alarmId);
     }
 
     boolean isEmpty() { return queued.isEmpty(); }
@@ -119,7 +125,8 @@ final class ClockStops {
             JSONArray stops = new JSONArray();
             for (Stop item : queued) {
                 stops.put(new JSONObject().put("peer", item.peer()).put("path", item.path())
-                    .put("payload", item.payload()).put("expires", item.expires()));
+                    .put("payload", item.payload()).put("expires", item.expires())
+                    .put("session", item.session()).put("id", item.alarmId()));
             }
             return persist.test(new JSONObject().put("active", deliveries).put("queued", stops).toString());
         } catch (JSONException invalid) {

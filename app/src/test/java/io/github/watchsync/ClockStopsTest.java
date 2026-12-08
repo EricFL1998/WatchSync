@@ -28,13 +28,15 @@ public class ClockStopsTest {
         assertEquals(java.util.List.of("a", "b"), actual);
     }
 
-    @Test public void olderStopBlocksNewAlertUntilSentOrExpired() {
+    @Test public void olderStopOnlyBlocksTheSameAlarmSession() {
         ClockStops stops = new ClockStops("", value -> true);
         assertTrue(stops.recordRecipient("/alarm", 10L, 20L, 100, "watch"));
         assertTrue(stops.stop("/alarm", "stopped", 100L));
-        assertFalse(stops.recordRecipient("/alarm", 11L, 21L, 101, "watch"));
-        stops.flush(Set.of("watch"), Long.MAX_VALUE, (peer, path, payload) -> fail("expired stop sent"));
+        assertFalse(stops.recordRecipient("/alarm", 10L, 21L, 100, "watch"));
         assertTrue(stops.recordRecipient("/alarm", 11L, 21L, 101, "watch"));
+        assertTrue(stops.pending("watch", "/alarm"));
+        stops.flush(Set.of("watch"), Long.MAX_VALUE, (peer, path, payload) -> fail("expired stop sent"));
+        assertFalse(stops.pending("watch", "/alarm"));
     }
 
     @Test public void timerActionRequiresTheRecipientsEchoOfThisAlert() {

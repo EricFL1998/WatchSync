@@ -1282,6 +1282,7 @@ class MainActivity : ComponentActivity() {
         PairingPolicy.WEAR_GLOBAL -> getString(R.string.pairing_wear_global)
         PairingPolicy.SAMSUNG_HEALTH -> getString(R.string.samsung_health_app)
         Config.SHM -> getString(R.string.pairing_shm)
+        PairingPolicy.ROUTINES -> getString(R.string.pairing_routines)
         else -> pkg
     }
 
@@ -1296,7 +1297,9 @@ class MainActivity : ComponentActivity() {
         }
         val denied = row.optJSONArray("denied")?.length() ?: 0
         return buildList {
-            if (!bootRun) add(getString(R.string.pairing_permissions_result, row.optInt("granted"), denied))
+            if (!bootRun && row.has("granted")) {
+                add(getString(R.string.pairing_permissions_result, row.optInt("granted"), denied))
+            }
             add(getString(if (row.optBoolean("background")) R.string.pairing_background_allowed
                 else R.string.pairing_background_partial))
             if (row.has("backgroundLaunch")) {

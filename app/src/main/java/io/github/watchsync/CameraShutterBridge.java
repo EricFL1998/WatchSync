@@ -24,6 +24,7 @@ final class CameraShutterBridge {
     private final Context app;
     private final SharedPreferences prefs;
     private final CameraModuleAccess moduleAccess;
+    private volatile Object currentModule;
     private final Class<?> photoModule;
     private final Method moduleIndex;
     private final Method keyDown;
@@ -108,6 +109,16 @@ final class CameraShutterBridge {
                 return chain.proceed();
             });
         });
+        WatchModule.safely("capture the active Xiaomi Camera module", () ->
+            owner.hook(Reflect.method(bridge.photoModule, "onCameraOpened")).intercept(chain -> {
+                bridge.currentModule = chain.getThisObject();
+                return chain.proceed();
+            }));
+        WatchModule.safely("release the active Xiaomi Camera module", () ->
+            owner.hook(Reflect.method(bridge.photoModule, "onActionStop")).intercept(chain -> {
+                if (bridge.currentModule == chain.getThisObject()) bridge.currentModule = null;
+                return chain.proceed();
+            }));
         WatchModule.safely("Xiaomi Camera photo result", () ->
             owner.hook(Reflect.method(bridge.photoModule, "onPictureTakenFinished",
                 boolean.class, long.class, int.class)).intercept(chain -> {
@@ -125,9 +136,10 @@ final class CameraShutterBridge {
         this.app = app;
         this.prefs = prefs;
         moduleAccess = new CameraModuleAccess(camera);
-        DiagnosticLog.camera("camera_module", moduleAccess.usesLegacy() ? "legacy g2" : "ms/o");
+        DiagnosticLog.camera("camera_module", moduleAccess.usesLegacy() ? "legacy g2"
+            : moduleAccess.available() ? "ms/o" : "module capture");
         photoModule = Reflect.type(loader, "com.android.camera.module.Camera2Module");
-        moduleIndex = Reflect.method(photoModule, "getModuleIndex");
+        moduleIndex = optional(photoModule, "getModuleIndex");
         keyDown = Reflect.method(photoModule, "onKeyDown", int.class, KeyEvent.class);
         previewParent = optionalField(camera, "w0");
         gpuPreview = optionalField(camera, "x0");
@@ -280,8 +292,10 @@ final class CameraShutterBridge {
         Intent launch = camera.getIntent();
         String action = launch == null ? null : launch.getAction();
         if (!Intent.ACTION_MAIN.equals(action) && !MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA.equals(action)) return null;
-        Object module = moduleAccess.get(camera);
-        if (!photoModule.isInstance(module) || (Integer) moduleIndex.invoke(module) != PHOTO_MODE) return null;
+        Object module = currentModule;
+        if (!photoModule.isInstance(module)) module = moduleAccess.get(camera);
+        if (!photoModule.isInstance(module)) return null;
+        if (moduleIndex != null && (Integer) moduleIndex.invoke(module) != PHOTO_MODE) return null;
         return module;
     }
 
@@ -325,6 +339,14 @@ final class CameraShutterBridge {
             }
         }
         return null;
+    }
+
+    private static Method optional(Class<?> type, String name) {
+        try {
+            return Reflect.method(type, name);
+        } catch (NoSuchMethodException unavailable) {
+            return null;
+        }
     }
 
     private static Field optionalField(Class<?> type, String name) {

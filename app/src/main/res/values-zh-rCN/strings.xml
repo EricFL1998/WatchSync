@@ -425,4 +425,5 @@
     <string name="watch_camera_guide_perm_section">检查附近设备权限</string>
     <string name="watch_camera_guide_camera_perm_body">打开小米相机应用信息，确认已允许「附近的设备」权限。</string>
     <string name="watch_camera_guide_plugin_perm_body">打开 Galaxy Watch 插件应用信息，确认已允许「附近的设备」权限。</string>
+    <string name="pairing_routines">Sroutine（模式中转）</string>
 </resources>

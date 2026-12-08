@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +29,14 @@ final class WearBridge {
     static final String DND_PATH = "/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now";
     private static final String BEDTIME_STATE_PATH = "/w_module_sec_watch_setting/bedtime/turn_on_now";
     private static final String THEATER_STATE_PATH = "/w_module_sec_watch_setting/advanced/theater_mode/enabled";
+    private static final String MODE_MIRROR_STATE_PATH = "/mode/settings/mirror-state";
+    private static final String MODE_ALL_PATH = "/mode/state/all";
+    private static final String MODE_CURRENT_PATH = "/mode/state/current";
+    private static final String[] MODE_HOST_CAPABILITIES = {
+        "capability_mode_mirroring_host_device",
+        "capability_host_support_watch_routine_action",
+        "capability_host_support_watch_tile"
+    };
     private static final String BEDTIME_SYNC_PATH = "/w_module_sec_watch_setting/bedtime/sync_bedtime_mode";
     private static final String HYPERMODES_BEDTIME_OWNER = "hypermodes_bedtime_owner";
     private static final String HYPERMODES_CINEMA_OWNER = "hypermodes_cinema_owner";
@@ -62,6 +71,7 @@ final class WearBridge {
     private String lastSleepSchedule;
     private HyperModesDelivery lastHyperModesDelivery;
     private HyperModesDelivery lastHyperModesCinemaDelivery;
+    private String lastNativeModeFingerprint;
     private volatile String lastHyperModesStatus;
     private volatile boolean bridgeObserversRegistered;
     private volatile boolean hyperModesSettingsObserverRegistered;
@@ -113,8 +123,10 @@ final class WearBridge {
         ensureObserversRegistered();
         options.registerOnSharedPreferenceChangeListener(optionListener);
         refreshRoutinesModes(false);
+        WatchModule.safely("initial watch reconcile", this::reconcileSafely);
         // New Watch connections may come while neither phone application UI is open.
-        worker.scheduleWithFixedDelay(this::reconcileSafely, 1, 40, TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(() -> WatchModule.safely("watch reconcile", this::reconcileSafely),
+            40, 40, TimeUnit.SECONDS);
     }
 
     private void ensureObserversRegistered() {
@@ -137,6 +149,7 @@ final class WearBridge {
                     Settings.Global.getUriFor(HyperModesSource.MODES_KEY), false, ClockBridge.observe(() -> {
                         refreshHyperModes();
                         refreshRoutinesModes(false);
+                        refresh();
                     }));
                 hyperModesSettingsObserverRegistered = true;
             });
@@ -159,7 +172,9 @@ final class WearBridge {
         }
     }
 
-    void refresh() { worker.execute(this::reconcileSafely); }
+    void refresh() {
+        worker.execute(() -> WatchModule.safely("watch refresh", this::reconcileSafely));
+    }
 
     void runBackground(WatchModule.Checked action) {
         worker.execute(() -> WatchModule.safely("watch background task", action));
@@ -167,10 +182,11 @@ final class WearBridge {
 
     void onConnectionChanged() {
         hyperModesConnectionVersion.incrementAndGet();
+        lastNativeModeFingerprint = null;
         worker.schedule(() -> {
             ensureObserversRegistered();
             refreshRoutinesModes(true);
-            reconcileSafely();
+            WatchModule.safely("watch reconnect reconcile", this::reconcileSafely);
             MessagesBridge.triggerRefresh();
         }, 2, TimeUnit.SECONDS);
         stockCamera.refreshAfterConnection();
@@ -196,6 +212,7 @@ final class WearBridge {
         WatchModule.safely("native DND sync", this::sendDnd);
         refreshHyperModes();
         refreshRoutinesModes(false);
+        WatchModule.safely("native mode catalog", this::syncNativeModeCatalog);
         Bundle state;
         try {
             state = SyncProvider.call(context, "get_clock", null, null);
@@ -384,7 +401,7 @@ final class WearBridge {
         Set<String> connected = nodes();
         Set<String> capable = capabilityNodes(ALARM_CAPABILITY);
         for (String node : connected) {
-            if (!shouldForwardClockAlert(clockStops.pending(node, ALARM_STOP), capable.contains(node))) continue;
+            if (!capable.contains(node) || clockStops.blocks(node, ALARM_STOP, session, id)) continue;
             boolean wearing = watchWearingState("alarm.model.AlarmNotificationSettings", node);
             String payload = new JSONObject().put("alarmItem", alarmPayload)
                 .put("wearingState", wearing).toString();
@@ -584,6 +601,140 @@ final class WearBridge {
         }));
     }
 
+    private void syncNativeModeCatalog() throws Exception {
+        boolean allowModes = on(Config.HYPERMODES_MODES);
+        boolean allowSleep = sleepSyncOn();
+        boolean allowCinema = on(Config.HYPERMODES_CINEMA);
+        Log.i("WatchSync", "native mode catalog check: modes=" + allowModes + " sleep=" + allowSleep
+            + " cinema=" + allowCinema);
+        if (!allowModes && !allowSleep && !allowCinema) {
+            lastNativeModeFingerprint = null;
+            return;
+        }
+        String raw = Settings.Global.getString(context.getContentResolver(), HyperModesSource.MODES_KEY);
+        if (raw == null) return;
+        ModeNames.attach(context);
+        RoutinesTransportCodec.ModeCatalog catalog = RoutinesTransportCodec.encodeModes(
+            raw, System.currentTimeMillis(), allowModes, allowSleep, allowCinema);
+        if (catalog.fingerprint().equals(lastNativeModeFingerprint)) return;
+        publishModeHostCapabilities();
+        putBytes(MODE_MIRROR_STATE_PATH, catalog.mirrorStateGz());
+        putBytes(MODE_ALL_PATH, catalog.modesGz());
+        if (catalog.currentStateGz() != null) putBytes(MODE_CURRENT_PATH, catalog.currentStateGz());
+        lastNativeModeFingerprint = catalog.fingerprint();
+        Log.i("WatchSync", "native mode catalog sent");
+        verifyNativeModeItems(catalog);
+    }
+
+    private void verifyNativeModeItems(RoutinesTransportCodec.ModeCatalog catalog) {
+        try {
+            Object item = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class},
+                ownedItemUri(MODE_ALL_PATH)));
+            if (item == null) {
+                Log.w("WatchSync", "native mode catalog readback missing");
+                return;
+            }
+            byte[] stored = (byte[]) Reflect.invoke(item, "getData", NONE);
+            Log.i("WatchSync", "native mode catalog readback: " + (stored == null ? -1 : stored.length)
+                + " expected " + catalog.modesGz().length);
+        } catch (Exception e) {
+            Log.w("WatchSync", "native mode catalog readback failed", e);
+        }
+    }
+
+    private void publishModeHostCapabilities() {
+        try {
+            Object capabilityClient = client("a");
+            for (Method method : capabilityClient.getClass().getMethods()) {
+                if (method.getParameterCount() != 1) continue;
+                if (!method.getParameterTypes()[0].equals(String.class)) continue;
+                if (!method.getName().equals("addLocalCapability")) continue;
+                for (String capability : MODE_HOST_CAPABILITIES) {
+                    await(method.invoke(capabilityClient, capability));
+                }
+                Log.i("WatchSync", "native mode host capabilities published");
+                return;
+            }
+            Log.w("WatchSync", "native mode host capability API missing");
+        } catch (Exception e) {
+            Log.w("WatchSync", "Unable to publish native mode host capabilities", e);
+        }
+    }
+
+    private void putBytes(String path, byte[] data) throws Exception {
+        Class<?> requestType = type(GMS + "PutDataRequest");
+        Object request = Reflect.method(requestType, "s0", String.class).invoke(null, path);
+        Reflect.field(requestType, "c").set(request, data);
+        Reflect.field(requestType, "d").setLong(request, 0L);
+        await(Reflect.invoke(client("c"), "l", new Class<?>[]{requestType}, request));
+    }
+
+    private String watchDeviceId() {
+        String activated = companionDeviceId();
+        if (activated != null) return activated;
+        try {
+            Object adapter = Reflect.method(type("android.bluetooth.BluetoothAdapter"),
+                "getDefaultAdapter").invoke(null);
+            if (adapter == null) return null;
+            for (Object device : (Set<?>) Reflect.invoke(adapter, "getBondedDevices", NONE)) {
+                Object profile = Reflect.invoke(device, "getBluetoothClass", NONE);
+                if (profile == null) continue;
+                int deviceClass = (Integer) Reflect.invoke(profile, "getDeviceClass", NONE);
+                if (deviceClass != 0x0704) continue;
+                return (String) Reflect.invoke(device, "getAddress", NONE);
+            }
+        } catch (Exception | LinkageError unavailable) {
+            Log.w("WatchSync", "Unable to resolve the watch Bluetooth address", unavailable);
+        }
+        return null;
+    }
+
+    private String companionDeviceId() {
+        try {
+            Class<?> wrapper = type("com.samsung.android.waterplugin.d");
+            Object instance = null;
+            for (java.lang.reflect.Field field : wrapper.getDeclaredFields()) {
+                if (field.getType() != wrapper || !java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                field.setAccessible(true);
+                instance = field.get(null);
+                if (instance != null) break;
+            }
+            if (instance == null) return null;
+            Object service = null;
+            for (Class<?> type = instance.getClass(); type != null && service == null; type = type.getSuperclass()) {
+                for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                    if (!field.getType().getName()
+                            .equals("com.samsung.android.companionservice.aidl.ICompanionServiceInterface")) continue;
+                    field.setAccessible(true);
+                    service = field.get(instance);
+                    break;
+                }
+            }
+            if (service == null) return null;
+            Object id = Reflect.invoke(service, "getActivatedDeviceId", NONE);
+            return id instanceof String value && !value.isBlank() ? value : null;
+        } catch (Exception | LinkageError unavailable) {
+            Log.w("WatchSync", "Unable to read the activated watch id", unavailable);
+            return null;
+        }
+    }
+
+    private boolean putWatchSetting(String deviceId, String setting, Object value) {
+        try {
+            Class<?> manager = type("com.samsung.android.waterplugin.settings.manager.SettingsDataManager");
+            Object instance = Reflect.field(manager, "INSTANCE").get(null);
+            Class<?> advanced = type("com.samsung.android.companionservice.settings.dataitem.Advanced");
+            Object entry = Reflect.method(advanced, "valueOf", String.class).invoke(null, setting);
+            Class<?> info = type("com.samsung.android.companionservice.settings.dataitem.data.DataItemInfo");
+            Reflect.method(manager, "putDataItem", String.class, info, Object.class)
+                .invoke(instance, deviceId, entry, value);
+            return true;
+        } catch (Exception | LinkageError unavailable) {
+            Log.w("WatchSync", "Unable to write watch setting " + setting, unavailable);
+            return false;
+        }
+    }
+
     private void refreshHyperModes() {
         if (sleepSyncOn() || on(Config.HYPERMODES_CINEMA) || lastHyperModesStatus != null
                 || ledger.contains(HYPERMODES_BEDTIME_OWNER) || ledger.contains(HYPERMODES_CINEMA_OWNER)) {
@@ -642,14 +793,37 @@ final class WearBridge {
         }
         Uri uri = new Uri.Builder().scheme("wear").authority(node).path(THEATER_STATE_PATH).build();
         Object existing = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class}, uri));
-        if (existing == null || !uri.equals(Reflect.invoke(existing, "getUri", NONE))) return;
-        Class<?> wrappedType = type(GMS + "v");
-        Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
-        Object map = Reflect.get(wrapped, "b");
-        boolean unchanged = active == (Boolean) Reflect.invoke(map, "d",
-            new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
-        if (!unchanged && on(Config.HYPERMODES_CINEMA)) {
-            Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+        boolean owned = existing != null && uri.equals(Reflect.invoke(existing, "getUri", NONE));
+        Log.i("WatchSync", "native cinema apply: active=" + active + " owned=" + owned
+            + " node=" + node + " changedAt=" + changedAt);
+        String deviceId = watchDeviceId();
+        if (deviceId != null && putWatchSetting(deviceId, "THEATER_MODE_IS_CHECKED", active)) {
+            Log.i("WatchSync", "native cinema sent through watch settings: active=" + active
+                + " device=" + deviceId);
+            if (active) ledger.edit().putString(HYPERMODES_CINEMA_OWNER, node).apply();
+            else ledger.edit().remove(HYPERMODES_CINEMA_OWNER).apply();
+            lastHyperModesCinemaDelivery = next;
+            return;
+        }
+        boolean unchanged = false;
+        if (owned) {
+            Class<?> wrappedType = type(GMS + "v");
+            Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
+            Object map = Reflect.get(wrapped, "b");
+            unchanged = active == (Boolean) Reflect.invoke(map, "d",
+                new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
+            if (!unchanged && on(Config.HYPERMODES_CINEMA)) {
+                Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+                putBoolean(update, "booleanIsChecked", active);
+                putString(update, "from", "phone");
+                putLong(update, "time", System.currentTimeMillis());
+                put(update);
+                if (active) ledger.edit().putString(HYPERMODES_CINEMA_OWNER, node).apply();
+            }
+        } else if (on(Config.HYPERMODES_CINEMA)) {
+            // The watch only creates this item once theater mode has been touched on the device.
+            // A phone-authored map item takes the same path so cinema can follow the phone first.
+            Object update = dataItem(THEATER_STATE_PATH);
             putBoolean(update, "booleanIsChecked", active);
             putString(update, "from", "phone");
             putLong(update, "time", System.currentTimeMillis());
@@ -764,6 +938,11 @@ final class WearBridge {
         Uri uri = (Uri) Reflect.invoke(item, "getUri", NONE);
         if (uri == null || !"wear".equals(uri.getScheme()) || uri.getHost() == null) return;
         String path = uri.getPath();
+        if (MODE_CURRENT_PATH.equals(path)) {
+            Log.i("WatchSync", "native mode item from watch: " + path);
+            receiveNativeModeCurrent(item, uri.getHost());
+            return;
+        }
         boolean theater = THEATER_STATE_PATH.equals(path);
         if (theater ? !on(Config.HYPERMODES_CINEMA) : !BEDTIME_STATE_PATH.equals(path) || !sleepSyncOn()) return;
         Object wrapped = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
@@ -773,6 +952,8 @@ final class WearBridge {
         long issuedAt = resolveWatchCommandTime(source,
             (Long) Reflect.invoke(map, "k", new Class<?>[]{String.class, long.class}, "time", 0L), now, live);
         String mode = watchModeId(path, source, issuedAt, now);
+        if (theater) Log.i("WatchSync", "native cinema item from watch: source=" + source
+            + " issued=" + issuedAt + " mode=" + mode);
         if (mode == null) return;
         Class<?>[] booleanValue = {String.class, boolean.class};
         boolean active = (Boolean) Reflect.invoke(map, "d", booleanValue, "booleanIsChecked", false);
@@ -788,6 +969,25 @@ final class WearBridge {
             request.putBoolean("active", active);
             SyncProvider.call(context, "hypermodes_queue_" + mode, null, request);
         }));
+    }
+
+    private void receiveNativeModeCurrent(Object item, String node) throws Exception {
+        boolean allowModes = on(Config.HYPERMODES_MODES);
+        boolean allowSleep = sleepSyncOn();
+        boolean allowCinema = on(Config.HYPERMODES_CINEMA);
+        if (!allowModes && !allowSleep && !allowCinema) return;
+        String rawModes = Settings.Global.getString(context.getContentResolver(), HyperModesSource.MODES_KEY);
+        byte[] data = (byte[]) Reflect.invoke(item, "getData", NONE);
+        RoutinesTransportCodec.WatchModeCommand command = RoutinesTransportCodec.decodeWatchModeState(
+            data, rawModes, System.currentTimeMillis());
+        if (command == null || !RoutinesTransportCodec.allowsWatchModeCommand(
+                command.modeId(), allowModes, allowSleep, allowCinema)) return;
+        Bundle request = new Bundle();
+        request.putString("mode_id", command.modeId());
+        request.putBoolean("active", command.active());
+        request.putLong("issued_at", command.issuedAt());
+        request.putString("node_id", node);
+        SyncProvider.call(context, "hypermodes_watch_mode", null, request);
     }
 
     boolean handleMessage(Object message, boolean timer) throws Exception {
