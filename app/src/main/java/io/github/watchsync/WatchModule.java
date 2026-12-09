@@ -325,7 +325,7 @@ public final class WatchModule extends XposedModule {
         safely("camera controller diagnostics", () -> {
             Class<?> service = Reflect.type(loader,
                 "com.samsung.android.companionapps.cameracontroller.datalayer.WearConnection");
-            Class<?> event = Reflect.type(loader, WearBridge.GMS + "B");
+            Class<?> event = WearWire.of(loader).messageEvent();
             hook(Reflect.method(service, "onMessageReceived", event)).intercept(chain -> {
                 try {
                     if (wear.stockCamera.intercept(chain.getArg(0))) return null;
@@ -411,7 +411,7 @@ public final class WatchModule extends XposedModule {
             Class<?> listener = Reflect.type(loader,
                 "com.samsung.android.companionservice.settings.SettingsWearableListenerService");
             ThreadLocal<Boolean> liveSettingsDataChanged = ThreadLocal.withInitial(() -> Boolean.FALSE);
-            hook(Reflect.method(listener, "onDataChanged", Reflect.type(loader, WearBridge.GMS + "q")))
+            hook(Reflect.method(listener, "onDataChanged", WearWire.of(loader).eventBuffer()))
                 .intercept(chain -> {
                     Boolean previous = liveSettingsDataChanged.get();
                     liveSettingsDataChanged.set(Boolean.TRUE);
@@ -421,7 +421,7 @@ public final class WatchModule extends XposedModule {
                         liveSettingsDataChanged.set(previous);
                     }
                 });
-            hook(Reflect.method(listener, "processDataItem", Reflect.type(loader, WearBridge.GMS + "r")))
+            hook(Reflect.method(listener, "processDataItem", WearWire.of(loader).dataItem()))
                 .intercept(chain -> {
                     Object result = chain.proceed();
                     boolean live = Boolean.TRUE.equals(liveSettingsDataChanged.get());
@@ -454,7 +454,7 @@ public final class WatchModule extends XposedModule {
         safely("watch DND hook", () -> {
             Class<?> manager = Reflect.type(loader,
                 "com.samsung.android.companionservice.settings.dnd.DndTurnOnNowDataItemManager");
-            hook(Reflect.method(manager, "onDataChanged", Reflect.type(loader, WearBridge.GMS + "r")))
+            hook(Reflect.method(manager, "onDataChanged", WearWire.of(loader).dataItem()))
                 .intercept(chain -> {
                     Object result = chain.proceed();
                     Object item = chain.getArg(0);
@@ -511,7 +511,7 @@ public final class WatchModule extends XposedModule {
     private void installMessages(ClassLoader loader, String service, boolean timer) {
         safely("install watch commands for " + service, () -> {
             Class<?> type = Reflect.type(loader, service);
-            Class<?> event = Reflect.type(loader, WearBridge.GMS + "B");
+            Class<?> event = WearWire.of(loader).messageEvent();
             hook(Reflect.method(type, "onMessageReceived", event)).intercept(chain -> {
                 try {
                     if (wear.handleMessage(chain.getArg(0), timer)) return null;

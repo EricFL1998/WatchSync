@@ -49,6 +49,7 @@ final class WearBridge {
     private static final Class<?>[] NONE = {};
     private final Context context;
     private final ClassLoader loader;
+    private final WearWire wire;
     private final SharedPreferences options;
     private final SharedPreferences ledger;
     private final java.util.concurrent.ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
@@ -83,6 +84,7 @@ final class WearBridge {
     private record HyperModesDelivery(String node, boolean active, long changedAt, long connectionVersion) { }
 
     WearBridge(Context context, ClassLoader loader, SharedPreferences options) {
+        this.wire = WearWire.of(loader);
         this.context = context;
         this.loader = loader;
         this.options = options;
@@ -123,7 +125,11 @@ final class WearBridge {
         ensureObserversRegistered();
         options.registerOnSharedPreferenceChangeListener(optionListener);
         refreshRoutinesModes(false);
-        WatchModule.safely("initial watch reconcile", this::reconcileSafely);
+        worker.execute(() -> {
+            wire.bind(context);
+            Log.i("WatchSync", "wear wire: " + wire.describe() + " ready=" + wire.ready());
+            WatchModule.safely("initial watch reconcile", this::reconcileSafely);
+        });
         // New Watch connections may come while neither phone application UI is open.
         worker.scheduleWithFixedDelay(() -> WatchModule.safely("watch reconcile", this::reconcileSafely),
             40, 40, TimeUnit.SECONDS);
@@ -185,6 +191,7 @@ final class WearBridge {
         lastNativeModeFingerprint = null;
         worker.schedule(() -> {
             ensureObserversRegistered();
+            wire.bind(context);
             refreshRoutinesModes(true);
             WatchModule.safely("watch reconnect reconcile", this::reconcileSafely);
             MessagesBridge.triggerRefresh();
@@ -628,8 +635,7 @@ final class WearBridge {
 
     private void verifyNativeModeItems(RoutinesTransportCodec.ModeCatalog catalog) {
         try {
-            Object item = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class},
-                ownedItemUri(MODE_ALL_PATH)));
+            Object item = wire.get(ownedItemUri(MODE_ALL_PATH));
             if (item == null) {
                 Log.w("WatchSync", "native mode catalog readback missing");
                 return;
@@ -644,7 +650,11 @@ final class WearBridge {
 
     private void publishModeHostCapabilities() {
         try {
-            Object capabilityClient = client("a");
+            Object capabilityClient = wire.client("a", context);
+            if (capabilityClient == null) {
+                Log.w("WatchSync", "native mode host capability API missing");
+                return;
+            }
             for (Method method : capabilityClient.getClass().getMethods()) {
                 if (method.getParameterCount() != 1) continue;
                 if (!method.getParameterTypes()[0].equals(String.class)) continue;
@@ -662,11 +672,7 @@ final class WearBridge {
     }
 
     private void putBytes(String path, byte[] data) throws Exception {
-        Class<?> requestType = type(GMS + "PutDataRequest");
-        Object request = Reflect.method(requestType, "s0", String.class).invoke(null, path);
-        Reflect.field(requestType, "c").set(request, data);
-        Reflect.field(requestType, "d").setLong(request, 0L);
-        await(Reflect.invoke(client("c"), "l", new Class<?>[]{requestType}, request));
+        wire.put(wire.rawRequest(path, data));
     }
 
     private String watchDeviceId() {
@@ -792,7 +798,7 @@ final class WearBridge {
             return;
         }
         Uri uri = new Uri.Builder().scheme("wear").authority(node).path(THEATER_STATE_PATH).build();
-        Object existing = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class}, uri));
+        Object existing = wire.get(uri);
         boolean owned = existing != null && uri.equals(Reflect.invoke(existing, "getUri", NONE));
         Log.i("WatchSync", "native cinema apply: active=" + active + " owned=" + owned
             + " node=" + node + " changedAt=" + changedAt);
@@ -807,13 +813,13 @@ final class WearBridge {
         }
         boolean unchanged = false;
         if (owned) {
-            Class<?> wrappedType = type(GMS + "v");
-            Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
+            Class<?> wrappedType = wire.dataMapItem();
+            Object wrapped = wire.wrap(existing);
             Object map = Reflect.get(wrapped, "b");
             unchanged = active == (Boolean) Reflect.invoke(map, "d",
                 new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
             if (!unchanged && on(Config.HYPERMODES_CINEMA)) {
-                Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+                Object update = wire.requestOf(wrapped);
                 putBoolean(update, "booleanIsChecked", active);
                 putString(update, "from", "phone");
                 putLong(update, "time", System.currentTimeMillis());
@@ -875,20 +881,20 @@ final class WearBridge {
             return;
         }
         Uri uri = new Uri.Builder().scheme("wear").authority(node).path(BEDTIME_STATE_PATH).build();
-        Object existing = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class}, uri));
+        Object existing = wire.get(uri);
         if (existing == null || !uri.equals(Reflect.invoke(existing, "getUri", NONE))) {
             setHyperModesStatus("waiting_watch");
             return;
         }
         // Samsung updates the watch-owned item. Copy its map to retain any other settings.
-        Class<?> wrappedType = type(GMS + "v");
-        Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
+        Class<?> wrappedType = wire.dataMapItem();
+        Object wrapped = wire.wrap(existing);
         Object map = Reflect.get(wrapped, "b");
         boolean unchanged = active == (Boolean) Reflect.invoke(map, "d",
             new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", !active);
         if (!unchanged && sleepSyncOn()) {
             WatchModule.safely("enable watch bedtime sync", () -> ensureWatchBedtimeSyncEnabled(node));
-            Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+            Object update = wire.requestOf(wrapped);
             putBoolean(update, "booleanIsChecked", active);
             putString(update, "from", "phone");
             putLong(update, "time", System.currentTimeMillis());
@@ -902,15 +908,15 @@ final class WearBridge {
 
     private void ensureWatchBedtimeSyncEnabled(String node) throws Exception {
         Uri uri = new Uri.Builder().scheme("wear").authority(node).path(BEDTIME_SYNC_PATH).build();
-        Object existing = await(Reflect.invoke(client("c"), "i", new Class<?>[]{Uri.class}, uri));
+        Object existing = wire.get(uri);
         if (existing == null || !uri.equals(Reflect.invoke(existing, "getUri", NONE))) return;
-        Class<?> wrappedType = type(GMS + "v");
-        Object wrapped = Reflect.method(wrappedType, "a", type(GMS + "r")).invoke(null, existing);
+        Class<?> wrappedType = wire.dataMapItem();
+        Object wrapped = wire.wrap(existing);
         Object map = Reflect.get(wrapped, "b");
         boolean enabled = (Boolean) Reflect.invoke(map, "d",
             new Class<?>[]{String.class, boolean.class}, "booleanIsChecked", false);
         if (enabled) return;
-        Object update = Reflect.method(type(GMS + "F"), "c", wrappedType).invoke(null, wrapped);
+        Object update = wire.requestOf(wrapped);
         putBoolean(update, "booleanIsChecked", true);
         putString(update, "from", "phone");
         putLong(update, "time", System.currentTimeMillis());
@@ -945,7 +951,7 @@ final class WearBridge {
         }
         boolean theater = THEATER_STATE_PATH.equals(path);
         if (theater ? !on(Config.HYPERMODES_CINEMA) : !BEDTIME_STATE_PATH.equals(path) || !sleepSyncOn()) return;
-        Object wrapped = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
+        Object wrapped = wire.wrap(item);
         Object map = Reflect.get(wrapped, "b");
         String source = (String) Reflect.invoke(map, "l", new Class<?>[]{String.class}, "from");
         long now = System.currentTimeMillis();
@@ -1157,13 +1163,34 @@ final class WearBridge {
     }
 
     Set<String> capabilityNodes(String name) throws Exception {
-        Object task = Reflect.invoke(client("a"), "h", new Class<?>[]{int.class, String.class},
-            1, name);
-        Object capability = await(task);
-        if (capability == null || !(Reflect.invoke(capability, "r", NONE) instanceof Set<?> peers)) return Set.of();
+        Object capability = wire.capability(1, name);
+        if (capability == null) return Set.of();
+        Object peers = null;
+        for (String accessor : new String[]{"r", "getNodes"}) {
+            try {
+                peers = Reflect.invoke(capability, accessor, NONE);
+                if (peers instanceof Set<?>) break;
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        if (!(peers instanceof Set<?> set)) {
+            return capabilityFallback(name);
+        }
         Set<String> ids = new HashSet<>();
-        for (Object peer : peers) ids.add((String) Reflect.get(peer, "a"));
-        return ids;
+        for (Object peer : set) {
+            String id = wire.nodeId(peer);
+            if (id != null) ids.add(id);
+        }
+        return ids.isEmpty() ? capabilityFallback(name) : ids;
+    }
+
+    // The 2.2.15 plugin moved CapabilityInfo's node accessor; when it cannot be read, trust the
+    // connected watch for the alarm and timer capabilities instead of silently dropping alerts.
+    private Set<String> capabilityFallback(String name) throws Exception {
+        if (!ALARM_CAPABILITY.equals(name) && !TIMER_CAPABILITY.equals(name)) return Set.of();
+        Set<String> connected = nodes();
+        if (!connected.isEmpty()) Log.i("WatchSync", "capability " + name + " unavailable, assuming connected watch");
+        return connected;
     }
 
     void observeCameraGate() {
@@ -1176,7 +1203,7 @@ final class WearBridge {
         if (!on(Config.DND)) return;
         Uri uri = (Uri) Reflect.invoke(item, "getUri", NONE);
         if (!DND_PATH.equals(uri.getPath()) || uri.getHost() == null) return;
-        var wrapper = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
+        var wrapper = wire.wrap(item);
         Object map = Reflect.get(wrapper, "b");
         if (!"watch".equals(Reflect.invoke(map, "l", new Class<?>[]{String.class}, "from"))) return;
         boolean on = (Boolean) Reflect.invoke(map, "d", new Class<?>[]{String.class, boolean.class},
@@ -1196,20 +1223,19 @@ final class WearBridge {
     }
 
     Set<String> nodes() throws Exception {
-        Object nodeClient = client("e");
-        Object result = await(Reflect.invoke(nodeClient, "h", NONE));
+        Object result = wire.connectedNodes();
         Set<String> ids = new HashSet<>();
         if (result instanceof List<?> list) {
-            for (Object node : list) ids.add((String) Reflect.get(node, "a"));
+            for (Object node : list) {
+                String id = wire.nodeId(node);
+                if (id != null) ids.add(id);
+            }
         }
         return ids;
     }
 
     void sendTo(String node, String path, String payload) throws Exception {
-        Object client = client("d");
-        Object task = Reflect.invoke(client, "j", new Class<?>[]{String.class, String.class, byte[].class},
-            node, path, payload.getBytes(StandardCharsets.UTF_8));
-        await(task);
+        wire.send(node, path, payload.getBytes(StandardCharsets.UTF_8));
     }
 
     void publishWeather(byte[] payload) throws Exception {
@@ -1220,37 +1246,29 @@ final class WearBridge {
 
     void retireLegacyWeather() throws Exception {
         Uri uri = ownedItemUri(WeatherBridge.DATA_PATH);
-        Object dataClient = client("c");
-        Object item = await(Reflect.invoke(dataClient, "i", new Class<?>[]{Uri.class}, uri));
+        Object item = wire.get(uri);
         if (item == null || !uri.equals(Reflect.invoke(item, "getUri", NONE))) return;
-        Object mapItem = Reflect.method(type(GMS + "v"), "a", type(GMS + "r")).invoke(null, item);
+        Object mapItem = wire.wrap(item);
         byte[] payload = (byte[]) Reflect.invoke(Reflect.get(mapItem, "b"), "e", new Class<?>[]{String.class}, "weather_dto");
-        if (WeatherPayload.isLegacySnapshot(payload)) {
-            await(Reflect.invoke(dataClient, "h", new Class<?>[]{Uri.class}, uri));
-        }
+        if (WeatherPayload.isLegacySnapshot(payload)) wire.delete(uri);
     }
 
     void deleteOwnedItem(String path) throws Exception {
-        await(Reflect.invoke(client("c"), "h", new Class<?>[]{Uri.class}, ownedItemUri(path)));
+        wire.delete(ownedItemUri(path));
     }
 
     private Uri ownedItemUri(String path) throws Exception {
-        Object localNode = await(Reflect.invoke(client("e"), "j", NONE));
-        String origin = (String) Reflect.get(localNode, "a");
+        String origin = wire.nodeId(wire.localNode());
         if (origin == null || origin.isBlank()) throw new IllegalStateException("Wear node is unavailable");
         return new Uri.Builder().scheme("wear").authority(origin).path(path).build();
     }
 
     private Object dataItem(String path) throws Exception {
-        return Reflect.method(type(GMS + "F"), "b", String.class).invoke(null, path);
+        return wire.item(path);
     }
 
     private void put(Object item) throws Exception {
-        Reflect.invoke(item, "d", NONE);
-        Object request = Reflect.invoke(item, "a", NONE);
-        Reflect.field(request.getClass(), "d").setLong(request, 0L);
-        Object client = client("c");
-        await(Reflect.invoke(client, "l", new Class<?>[]{type(GMS + "PutDataRequest")}, request));
+        wire.put(wire.asPutDataRequest(item));
     }
 
     private void putString(Object item, String key, String value) throws Exception {
@@ -1269,13 +1287,11 @@ final class WearBridge {
     private Class<?> type(String name) throws ClassNotFoundException { return Reflect.type(loader, name); }
 
     private Object client(String selector) throws Exception {
-        return Reflect.method(type(GMS + "J"), selector, Context.class).invoke(null, context);
+        return wire.client(selector, context);
     }
 
     private Object await(Object task) throws Exception {
-        return Reflect.method(type("com.google.android.gms.common.wrappers.a"), "i",
-            type("com.google.android.gms.tasks.h"), long.class, TimeUnit.class)
-            .invoke(null, task, 4L, TimeUnit.SECONDS);
+        return wire.await(task);
     }
 
     boolean status(String key, String value) {

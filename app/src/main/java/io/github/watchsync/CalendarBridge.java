@@ -13,6 +13,17 @@ import java.util.List;
 final class CalendarBridge {
     private static final String BASE = "com.samsung.android.companionapps.calendar.";
 
+    private static java.lang.reflect.Method repeatAccessor(Class<?> event) {
+        for (String name : new String[]{"getIsRepeat", "isRepeat"}) {
+            try {
+                return Reflect.method(event, name);
+            } catch (NoSuchMethodException missing) {
+                // 2.2.15 renamed the Kotlin property accessor.
+            }
+        }
+        throw new IllegalStateException("Event repeat accessor unavailable");
+    }
+
     static void install(WatchModule module, ClassLoader loader, Context context, SharedPreferences options)
             throws ReflectiveOperationException {
         Class<?> synchronizer = Reflect.type(loader, BASE + "EventSynchronizer");
@@ -24,7 +35,7 @@ final class CalendarBridge {
         var update = Reflect.method(synchronizer, "updateEventsFromGear", packet, boolean.class);
         Class<?> event = Reflect.type(loader, BASE + "common.model.Event");
         var reminders = Reflect.method(event, "getReminder");
-        var repeat = Reflect.method(event, "getIsRepeat");
+        var repeat = repeatAccessor(event);
         Class<?> operations = Reflect.type(loader, BASE + "common.CalendarOperationContainer");
         Class<?> currentHelper = Reflect.type(loader, BASE + "common.CalendarProviderOperationHelperV2");
         Class<?> legacyHelper = Reflect.type(loader, BASE + "common.CalendarProviderOperationHelper");

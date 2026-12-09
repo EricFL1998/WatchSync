@@ -69,7 +69,7 @@ final class BudsControllerBridge {
         instance = bridge;
 
         Class<?> serviceClass = Reflect.type(loader, SERVICE_CLASS);
-        Class<?> msgEventClass = Reflect.type(loader, WearBridge.GMS + "B");
+        Class<?> msgEventClass = WearWire.of(loader).messageEvent();
         Class<?> watchClass = Reflect.type(loader, WATCH_CLASS);
         Class<?> connStateClass = Reflect.type(loader, CONN_STATE_CLASS);
 

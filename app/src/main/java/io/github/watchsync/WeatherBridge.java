@@ -41,7 +41,7 @@ final class WeatherBridge {
         var continuation = Reflect.type(loader, "kotlin.coroutines.c");
         var dataType = Reflect.method(dto, "getDataType");
         var value = Reflect.method(dto, "getValue");
-        var unit = Reflect.field(Reflect.type(loader, "kotlin.x"), "a").get(null);
+        Object unit = kotlinUnit(loader);
         module.hook(Reflect.method(viewModel, "handleWearRequestMessage", dto, String.class, continuation))
             .intercept(chain -> {
                 String node = (String) chain.getArg(1);
@@ -61,6 +61,25 @@ final class WeatherBridge {
         var standalone = Reflect.type(loader, "com.samsung.android.companionapps.weather.usecase.SendStandalone");
         module.hook(Reflect.method(standalone, "invoke", continuation)).intercept(chain ->
             enabled() && !hasSamsungWeather() && ledger.contains(REMOTE_OWNER) ? unit : chain.proceed());
+    }
+
+    private static Object kotlinUnit(ClassLoader loader) throws ReflectiveOperationException {
+        for (String name : new String[]{"kotlin.z", "kotlin.x"}) {
+            Class<?> type;
+            try {
+                type = Reflect.type(loader, name);
+            } catch (ClassNotFoundException missing) {
+                continue;
+            }
+            for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                if (field.getType() != type) continue;
+                field.setAccessible(true);
+                Object value = field.get(null);
+                if (value != null) return value;
+            }
+        }
+        throw new IllegalStateException("Kotlin Unit instance unavailable");
     }
 
     static boolean needsLocationFallback(boolean samsungPhone, boolean hasSamsungWeather, String type, String value) {

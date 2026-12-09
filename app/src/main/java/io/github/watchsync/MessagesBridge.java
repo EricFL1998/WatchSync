@@ -18,6 +18,18 @@ import org.json.JSONObject;
 
 /** Keep the stock Samsung SMS transport, using Xiaomi's standard Android SMS provider. */
 final class MessagesBridge {
+    private static java.lang.reflect.Method conditionCreate(Class<?> condition, Class<?> syncPref) {
+        try {
+            return Reflect.method(condition, "create", int.class, String.class, syncPref, boolean.class);
+        } catch (NoSuchMethodException extended) {
+            try {
+                return Reflect.method(condition, "create", int.class, String.class, syncPref);
+            } catch (NoSuchMethodException legacy) {
+                throw new IllegalStateException("WatchSyncCondition.create unavailable");
+            }
+        }
+    }
+
     private static final String CHECKER =
         "com.samsung.android.companionapps.message.common.util.MessageDefaultChecker";
     private static final String PACKAGE_INFO =
@@ -57,6 +69,15 @@ final class MessagesBridge {
 
     static void install(WatchModule module, ClassLoader loader, Context context, SharedPreferences prefs,
                         WearBridge wear) throws Exception {
+        // The 2.2.15 plugin registers an observer on the Samsung messaging provider during
+        // MessageCompanion.init and crashes the whole process when that app is absent (Xiaomi).
+        WatchModule.safely("skip missing Samsung message observer", () -> {
+            Class<?> companion = Reflect.type(loader,
+                "com.samsung.android.companionapps.message.MessageCompanion");
+            module.hook(Reflect.method(companion, "registerSamsungMessageLocalDbPartsObserver",
+                    Context.class))
+                .intercept(chain -> samsungMessaging(context) ? chain.proceed() : null);
+        });
         Class<?> type = Reflect.type(loader, CHECKER);
         Method sendDefaults = Reflect.method(type, "sendDefaultSmsApplicationToAll");
         Method sendDefaultOne = Reflect.method(type, "sendDefaultSmsApplication", String.class, boolean.class);
@@ -147,7 +168,7 @@ final class MessagesBridge {
                 var condition = Reflect.type(loader,
                     "com.samsung.android.companionapps.message.sync.WatchSyncCondition");
                 var date = Reflect.field(condition, "mDate");
-                module.hook(Reflect.method(condition, "create", int.class, String.class, syncPref))
+                module.hook(conditionCreate(condition, syncPref))
                     .intercept(chain -> {
                         Object result = chain.proceed();
                         if (result != null && nativeReady(context, prefs)) {
@@ -289,6 +310,14 @@ final class MessagesBridge {
         return shouldProtectWatchMessagesApp(
             ShmCompat.isNonSamsungHost(android.os.Build.MANUFACTURER),
             Config.enabled(prefs, Config.SMS, false));
+    }
+
+    private static boolean samsungMessaging(Context context) {
+        try {
+            return context.getPackageManager().getPackageInfo("com.samsung.android.messaging", 0) != null;
+        } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            return false;
+        }
     }
 
     private static boolean nativeReady(Context context, SharedPreferences prefs) {
