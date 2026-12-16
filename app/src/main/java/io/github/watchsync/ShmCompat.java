@@ -161,6 +161,34 @@ final class ShmCompat {
             }
         });
         installSleepApneaPhoneUnlock(module, loader);
+        installWatchUpdateBypass(module, loader);
+    }
+
+    // The phone reports the latest watch SHM version (1.5.4.x) to the watch, which still runs
+    // 1.5.2.x and then refuses BP/ECG with "update to continue". Clamp the reported version.
+    private static void installWatchUpdateBypass(WatchModule module, ClassLoader loader) {
+        WatchModule.safely("SHM watch version clamp", () -> {
+            Class<?> wearableType = Reflect.type(loader,
+                "com.samsung.android.shealthmonitor.wearable.v2.common.WearableType");
+            Class<?> versionHelper = Reflect.type(loader, "gb.f");
+            module.hook(Reflect.method(versionHelper, "d", wearableType)).intercept(chain -> "0");
+            Class<?> sleepPrefs = Reflect.type(loader, "wf.e");
+            module.hook(Reflect.method(sleepPrefs, "g", wearableType)).intercept(chain -> 0L);
+            Class<?> builder = Reflect.type(loader, "hc.a");
+            module.hook(Reflect.method(builder, "f")).intercept(chain -> {
+                Object result = chain.proceed();
+                if (result == null) return null;
+                for (Field field : result.getClass().getDeclaredFields()) {
+                    if (field.getType() != org.json.JSONObject.class) continue;
+                    field.setAccessible(true);
+                    if (field.get(result) instanceof org.json.JSONObject json
+                            && json.has("app_version_code")) {
+                        json.put("app_version_code", 0L);
+                    }
+                }
+                return result;
+            });
+        });
     }
 
     private static void installSleepApneaPhoneUnlock(WatchModule module, ClassLoader loader) {
