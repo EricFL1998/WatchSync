@@ -766,7 +766,10 @@ public final class SyncProvider extends ContentProvider {
                         && Config.trustedForSync(Config.info(context, caller), Config.XIAOMI_HEALTH));
                     String session = extras == null ? null : extras.getString("session");
                     switch (method) {
-                        case "health_target_open" -> health.requestOnOpen();
+                        case "health_target_open" -> {
+                            health.requestOnOpen();
+                            notifyAt(HEALTH_TARGET_EVENT);
+                        }
                         case "health_target_session" -> health.updateSession(false, session);
                         case "health_pending" -> { return health.pending(session); }
                         case "health_validate" -> {

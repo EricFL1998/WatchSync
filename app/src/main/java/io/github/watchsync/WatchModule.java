@@ -65,6 +65,9 @@ public final class WatchModule extends XposedModule {
             || HyperModesSource.PACKAGE.equals(pkg) || watchManager);
         if (!main && !stockNotificationProcess && !samsungHealth && !xiaomiHealthDevice && !watchManager) return;
         if (samsungHealth) installSamsungHealthTweaksAtStartup(prefs);
+        if (samsungHealthRemote) {
+            safely("Samsung Health DB early hooks", () -> SamsungHealthDb.installEarly(this, loader));
+        }
         try {
             Method create = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
             hook(create).intercept(chain -> {
@@ -225,9 +228,11 @@ public final class WatchModule extends XposedModule {
             installFeature("Xiaomi Health scale export", () -> XiaomiScaleSource.install(this, app, loader, prefs, pkg.equals(processName)));
             installFeature("Xiaomi Health watch battery widget", () -> WatchBatteryBridge.installXiaomiHealth(this, app, loader));
             if (pkg.equals(processName)) {
-                installFeature("Xiaomi Health record bridge", () -> XiaomiHealthData.install(this, app, loader, prefs));
+                installFeature("Xiaomi Health open trigger", () -> XiaomiHealthData.installTrigger(this, app, loader));
                 installFeature("Xiaomi Health device list", () -> XiaomiHealthDeviceList.install(this, app, loader));
                 installFeature("Xiaomi Health connection indicator", () -> XiaomiHealthIndicator.install(this, loader, prefs));
+            } else if ((pkg + ":device").equals(processName)) {
+                installFeature("Xiaomi Health record bridge", () -> XiaomiHealthData.install(this, app, loader, prefs));
             }
             return;
         }

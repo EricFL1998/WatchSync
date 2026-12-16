@@ -37,6 +37,7 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
     private final Application app;
     private final SharedPreferences options;
     private final NativeReads reads;
+    private final ClassLoader loader;
     private final boolean live;
     private final AtomicBoolean queued = new AtomicBoolean();
     private boolean observing;
@@ -44,16 +45,18 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
     private volatile Activity active;
     private ScheduledFuture<?> poll;
 
-    private SamsungHealthHistory(Application app, SharedPreferences options, NativeReads reads, boolean live) {
+    private SamsungHealthHistory(Application app, SharedPreferences options, NativeReads reads, ClassLoader loader,
+            boolean live) {
         this.app = app;
         this.options = options;
         this.reads = reads;
+        this.loader = loader;
         this.live = live;
     }
 
     static void install(Application app, ClassLoader loader, SharedPreferences options) throws Exception {
         Reflect.type(loader, HOME);
-        app.registerActivityLifecycleCallbacks(new SamsungHealthHistory(app, options, new NativeReads(loader), false));
+        app.registerActivityLifecycleCallbacks(new SamsungHealthHistory(app, options, new NativeReads(loader), loader, false));
     }
 
     static void installLive(WatchModule module, Application app, ClassLoader loader, SharedPreferences options) throws Exception {
@@ -61,7 +64,7 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
         Class<?> handler = Reflect.type(loader, "com.samsung.android.app.shealth.wearable.data.aggregator.WearableDataBaseSetter");
         Class<?> device = Reflect.type(loader, "com.samsung.android.app.shealth.wearable.device.WearableDevice");
         Class<?> sync = Reflect.type(loader, "com.samsung.android.app.shealth.wearable.base.WearableInternalConstants$SyncType");
-        var adapter = new SamsungHealthHistory(app, options, new NativeReads(loader), true);
+        var adapter = new SamsungHealthHistory(app, options, new NativeReads(loader), loader, true);
         module.hook(Reflect.method(handler, "setDataCountInfo", String.class, device, sync, int.class, List.class)).intercept(chain -> {
             Object result = chain.proceed();
             if (adapter.active() && (Integer) chain.getArg(3) > 0 && isMetric((String) chain.getArg(0))) {
@@ -75,11 +78,47 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
             }
             return result;
         });
+        SamsungHealthDb.setListener(adapter::onNativeWrite);
+        installChangeHooks(module, loader, adapter);
         adapter.worker.execute(() -> {
             adapter.observeRequests();
             adapter.refresh(2);
         });
         adapter.worker.scheduleWithFixedDelay(() -> adapter.refresh(0), 15, 20, TimeUnit.SECONDS);
+    }
+
+    private static void installChangeHooks(WatchModule module, ClassLoader loader, SamsungHealthHistory adapter) {
+        WatchModule.safely("Samsung Health database change hooks", () -> {
+            Class<?> manager = Reflect.type(loader,
+                "com.samsung.android.service.health.data.GenericDatabaseManager");
+            for (Method method : manager.getDeclaredMethods()) {
+                if (method.getName().equals("notifyDataInserted") && method.getParameterCount() == 2
+                        || method.getName().equals("notifyDataChanged") && method.getParameterCount() == 2) {
+                    method.setAccessible(true);
+                    module.hook(method).intercept(chain -> {
+                        Object result = chain.proceed();
+                        adapter.onNativeWrite();
+                        return result;
+                    });
+                }
+            }
+        });
+        WatchModule.safely("Samsung Health broadcast change hooks", () -> {
+            Class<?> manager = Reflect.type(loader,
+                "com.samsung.android.service.health.data.DataChangeBroadcastManager");
+            for (Method method : manager.getDeclaredMethods()) {
+                String name = method.getName();
+                if (name.equals("broadcastInsertEvent") && method.getParameterCount() == 2
+                        || name.equals("broadcastUpdateEvent") && method.getParameterCount() == 1) {
+                    method.setAccessible(true);
+                    module.hook(method).intercept(chain -> {
+                        Object result = chain.proceed();
+                        adapter.onNativeWrite();
+                        return result;
+                    });
+                }
+            }
+        });
     }
 
     private static boolean isMetric(String type) {
@@ -150,10 +189,6 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
         String owner;
         try {
             owner = HealthSession.samsung(app);
-            if (!reads.ready()) {
-                if (connectionRetries > 0) worker.schedule(() -> refresh(connectionRetries - 1), 5, TimeUnit.SECONDS);
-                return;
-            }
             Bundle identity = HealthSession.identify(owner);
             SyncProvider.call(app, "health_source_session", null, identity);
             if (owner == null) return;
@@ -166,7 +201,22 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
         var receipt = HealthSession.identify(owner);
         receipt.putLong("generation", id);
         try {
-            var snapshot = snapshot(scan.getInt("mask"), scan.getLong("now"), owner);
+            int mask = scan.getInt("mask");
+            long now = scan.getLong("now");
+            Snapshot snapshot = null;
+            try {
+                if (reads.ready()) snapshot = snapshot(mask, now, owner);
+            } catch (Exception | LinkageError resolverUnavailable) {
+                Log.w("WatchSync", "Samsung Health resolver unavailable (" + resolverUnavailable.getClass().getSimpleName() + ")");
+            }
+            if (snapshot == null || snapshot.rows().isEmpty()) {
+                long directStart = Math.floorDiv(now - 6 * 86_400L, 86_400L) * 86_400L;
+                var direct = SamsungHealthDb.read(app, loader, mask, directStart, now);
+                if (direct.rows().size() > (snapshot == null ? 0 : snapshot.rows().size())) {
+                    snapshot = new Snapshot(direct.rows(), direct.partial());
+                }
+            }
+            if (snapshot == null) throw new IllegalStateException("Samsung Health reader unavailable");
             int cursor = 0;
             while (cursor < snapshot.rows().size()) {
                 if (!active()) throw new IllegalStateException("Samsung Health is no longer active");
@@ -331,15 +381,23 @@ final class SamsungHealthHistory implements Application.ActivityLifecycleCallbac
         boolean ready() throws ReflectiveOperationException { return Boolean.TRUE.equals(storeReady.invoke(null)); }
 
         Set<String> watches() throws Exception {
-            Object ids = watchIds.invoke(watchManager.invoke(null), 40001);
-            if (!(ids instanceof List<?> list)) throw new IllegalStateException("Samsung watch device classification unavailable");
-            if (list.isEmpty()) return Set.of();
+            Set<String> ids = new HashSet<>();
+            try {
+                Object result = watchIds.invoke(watchManager.invoke(null), 40001);
+                if (result instanceof List<?> list) {
+                    for (Object item : list) if (item instanceof String id && !id.isBlank()) ids.add(id);
+                }
+            } catch (Exception | LinkageError ignored) {
+                // Fall back to matching Samsung watch device profiles directly.
+            }
             var watches = new HashSet<String>();
             int count = readPage(DATA + "device_profile", null, List.of("deviceuuid", "model", "manufacturer"),
                 0, DEVICE_PAGE, null, null, "create_time", record -> {
                     String id = record.text("deviceuuid");
-                    if (id != null && list.contains(id) && HealthSamples.samsungWatch(record.text("manufacturer"),
-                            record.text("model"))) watches.add(id);
+                    if (id != null && (ids.isEmpty() || ids.contains(id))
+                            && HealthSamples.samsungWatch(record.text("manufacturer"), record.text("model"))) {
+                        watches.add(id);
+                    }
                 });
             if (count == DEVICE_PAGE) throw new IllegalStateException("Too many Samsung devices");
             return watches;
