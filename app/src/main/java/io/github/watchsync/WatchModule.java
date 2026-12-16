@@ -148,7 +148,7 @@ public final class WatchModule extends XposedModule {
         }
         if (Config.SHM.equals(pkg)) {
             if (Config.trustedForSync(info, Config.SHM) && prefs.getBoolean(Config.HEALTH, false)) {
-                ShmCompat.installPhone(this, loader);
+                ShmCompat.installPhone(this, loader, app);
             }
             return;
         }

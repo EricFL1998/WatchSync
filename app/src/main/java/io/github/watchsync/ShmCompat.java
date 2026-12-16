@@ -17,6 +17,7 @@ import java.lang.reflect.Modifier;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** API 102 port of the package-scoped behavior in SHM Unlocker 1.1.0, plus SHM Sleep Apnea & plugin capability hooks. */
 final class ShmCompat {
@@ -50,6 +51,9 @@ final class ShmCompat {
         "com.devadvance.rootcloak", "com.devadvance.rootcloak2", "com.formyhm.hideroot",
         "com.alex.hidemyroot", "com.amphoras.hidemyrootPremium", "rikka.shizuku", "moe.shizuku.privileged.api");
     private static final Set<String> REFRESHED = ConcurrentHashMap.newKeySet();
+    private static final AtomicLong LAST_VERSION_PUSH = new AtomicLong();
+    private static final String SHM_STATE_PREFS = "watchsync_shm_state";
+    private static final String ECG_RESET_KEY = "ecg_pref_reset_0_9_2";
     private static volatile Object lastCapabilityCompanion;
     private static volatile String lastCapabilityBtAddr;
 
@@ -108,7 +112,7 @@ final class ShmCompat {
             isNonSamsungHost(Build.MANUFACTURER));
     }
 
-    static void installPhone(WatchModule module, ClassLoader loader) {
+    static void installPhone(WatchModule module, ClassLoader loader, Context app) {
         Map.of("BRAND", "samsung", "MANUFACTURER", "samsung", "MODEL", MODEL,
             "DEVICE", "e3q", "PRODUCT", "e3qxxx", "TAGS", "release-keys").forEach((field, value) ->
             WatchModule.safely("SHM Build." + field,
@@ -161,19 +165,34 @@ final class ShmCompat {
             }
         });
         installSleepApneaPhoneUnlock(module, loader);
-        installWatchUpdateBypass(module, loader);
+        installWatchUpdateBypass(module, loader, app);
     }
 
-    // The phone reports the latest watch SHM version (1.5.4.x) to the watch, which still runs
-    // 1.5.2.x and then refuses BP/ECG with "update to continue". Clamp the reported version.
-    private static void installWatchUpdateBypass(WatchModule module, ClassLoader loader) {
-        WatchModule.safely("SHM watch version clamp", () -> {
-            Class<?> wearableType = Reflect.type(loader,
+    // The phone reports a newer watch SHM version than the installed watch app,
+    // which then refuses BP/ECG with "update to continue". Clamp every reported
+    // version and clear the stale watch-side pref written before this fix.
+    private static void installWatchUpdateBypass(WatchModule module, ClassLoader loader, Context app) {
+        Class<?> wearableType;
+        try {
+            wearableType = Reflect.type(loader,
                 "com.samsung.android.shealthmonitor.wearable.v2.common.WearableType");
+        } catch (ClassNotFoundException e) {
+            Log.w(TAG, "SHM wearable type unavailable", e);
+            return;
+        }
+        WatchModule.safely("SHM ECG version clamp", () -> {
             Class<?> versionHelper = Reflect.type(loader, "gb.f");
             module.hook(Reflect.method(versionHelper, "d", wearableType)).intercept(chain -> "0");
+        });
+        WatchModule.safely("SHM BP version clamp", () -> {
+            Class<?> versionHelper = Reflect.type(loader, "o9.g");
+            module.hook(Reflect.method(versionHelper, "f", wearableType)).intercept(chain -> "0");
+        });
+        WatchModule.safely("SHM sleep version clamp", () -> {
             Class<?> sleepPrefs = Reflect.type(loader, "wf.e");
             module.hook(Reflect.method(sleepPrefs, "g", wearableType)).intercept(chain -> 0L);
+        });
+        WatchModule.safely("SHM force_update payload clamp", () -> {
             Class<?> builder = Reflect.type(loader, "hc.a");
             module.hook(Reflect.method(builder, "f")).intercept(chain -> {
                 Object result = chain.proceed();
@@ -188,6 +207,82 @@ final class ShmCompat {
                 }
                 return result;
             });
+        });
+        SharedPreferences state = app == null ? null
+            : app.getSharedPreferences(SHM_STATE_PREFS, Context.MODE_PRIVATE);
+        WatchModule.safely("SHM watch ECG prefs reset", () -> {
+            if (state != null && state.getBoolean(ECG_RESET_KEY, false)) return;
+            Class<?> info = Reflect.type(loader, "pj.b");
+            Method execute = null;
+            for (Method candidate : info.getDeclaredMethods()) {
+                if (candidate.getName().equals("a") && candidate.getParameterCount() == 1
+                        && candidate.getReturnType() == Object.class) {
+                    execute = candidate;
+                    break;
+                }
+            }
+            if (execute == null) return;
+            execute.setAccessible(true);
+            Method target = execute;
+            module.hook(target).intercept(chain -> {
+                Object result = chain.proceed();
+                if (result != null) {
+                    WatchModule.safely("SHM patch ECG info response", () -> {
+                        for (Field field : result.getClass().getDeclaredFields()) {
+                            if (field.getType() != org.json.JSONObject.class) continue;
+                            field.setAccessible(true);
+                            if (field.get(result) instanceof org.json.JSONObject json
+                                    && json.has("ecg_app_version")
+                                    && (state == null || !state.getBoolean(ECG_RESET_KEY, false))) {
+                                json.put("reset", true);
+                                if (state != null) state.edit().putBoolean(ECG_RESET_KEY, true).apply();
+                                Log.i(TAG, "SHM: requested one-time ECG pref reset on watch");
+                            }
+                        }
+                    });
+                }
+                return result;
+            });
+        });
+        WatchModule.safely("SHM push zero watch version on message", () -> {
+            Class<?> receiver = Reflect.type(loader,
+                "com.samsung.android.shealthmonitor.wearable.v2.wearable.wear.messenger.receiver.WearEventReceiver");
+            Method onMessage = null;
+            for (Method candidate : receiver.getDeclaredMethods()) {
+                if (candidate.getName().equals("onMessageReceived")
+                        && candidate.getParameterCount() == 1) {
+                    onMessage = candidate;
+                    break;
+                }
+            }
+            if (onMessage == null) return;
+            Method receive = onMessage;
+            module.hook(receive).intercept(chain -> {
+                Object result = chain.proceed();
+                pushZeroWatchVersion(module, loader, wearableType);
+                return result;
+            });
+        });
+    }
+
+    private static void pushZeroWatchVersion(WatchModule module, ClassLoader loader, Class<?> wearableType) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        long last = LAST_VERSION_PUSH.get();
+        if (now - last < 1000L || now < last) return;
+        if (!LAST_VERSION_PUSH.compareAndSet(last, now)) return;
+        WatchModule.safely("SHM push ECG version zero", () -> {
+            Class<?> controller = Reflect.type(loader, "la.a");
+            var constructor = controller.getDeclaredConstructor(int.class);
+            constructor.setAccessible(true);
+            Method f0 = Reflect.method(controller, "f0");
+            f0.invoke(constructor.newInstance(1));
+        });
+        WatchModule.safely("SHM push BP version zero", () -> {
+            Class<?> controller = Reflect.type(loader, "la.a");
+            var constructor = controller.getDeclaredConstructor(int.class);
+            constructor.setAccessible(true);
+            Method f0 = Reflect.method(controller, "f0");
+            f0.invoke(constructor.newInstance(0));
         });
     }
 
