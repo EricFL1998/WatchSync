@@ -27,6 +27,7 @@ final class WearBridge {
     static final int WAKE_ID = 1_600_000_001;
     static final String GMS = "com.google.android.gms.wearable.";
     static final String DND_PATH = "/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now";
+    static final String ROUTINE_ACTION_PATH = "/routine/actionHandler/runAction";
     private static final String BEDTIME_STATE_PATH = "/w_module_sec_watch_setting/bedtime/turn_on_now";
     private static final String THEATER_STATE_PATH = "/w_module_sec_watch_setting/advanced/theater_mode/enabled";
     private static final String MODE_MIRROR_STATE_PATH = "/mode/settings/mirror-state";
@@ -78,6 +79,10 @@ final class WearBridge {
     private volatile boolean hyperModesSettingsObserverRegistered;
     private volatile boolean hyperModesHookObserverRegistered;
     private volatile boolean cameraObserverRegistered;
+    private volatile boolean watchSettingObserverRegistered;
+    private final Object routineActionLock = new Object();
+    private String pendingRoutineActionNode;
+    private JSONObject pendingRoutineActionResult;
     private long lastCameraLaunch;
 
     private record DndState(int filter, int duration, long end) { }
@@ -129,6 +134,7 @@ final class WearBridge {
             wire.bind(context);
             Log.i("WatchSync", "wear wire: " + wire.describe() + " ready=" + wire.ready());
             WatchModule.safely("initial watch reconcile", this::reconcileSafely);
+            WatchModule.safely("watch setting commands", this::processWatchSettingCommands);
         });
         // New Watch connections may come while neither phone application UI is open.
         worker.scheduleWithFixedDelay(() -> WatchModule.safely("watch reconcile", this::reconcileSafely),
@@ -175,6 +181,123 @@ final class WearBridge {
                 stockCamera.attach();
                 cameraObserverRegistered = true;
             });
+        }
+        if (!watchSettingObserverRegistered) {
+            WatchModule.safely("watch setting command observer", () -> {
+                context.getContentResolver().registerContentObserver(
+                    SyncProvider.WATCH_SETTING_EVENT, false,
+                    ClockBridge.observe(() -> worker.execute(this::processWatchSettingCommands)));
+                watchSettingObserverRegistered = true;
+            });
+        }
+    }
+
+    private void processWatchSettingCommands() {
+        while (true) {
+            Bundle command;
+            try {
+                command = SyncProvider.call(context, "watch_setting_take", null, null);
+            } catch (RuntimeException unavailable) {
+                Log.w("WatchSync", "Unable to read watch setting command", unavailable);
+                return;
+            }
+            if (command == null || !command.containsKey("id")) return;
+            String id = command.getString("id", "");
+            Bundle result = new Bundle();
+            result.putBoolean("ok", false);
+            try {
+                String tag = command.getString("tag", "");
+                String paramJson = command.getString("param_json", "");
+                Set<String> connected = nodes();
+                if (connected.isEmpty()) {
+                    result.putString("error", "watch_unavailable");
+                    Log.w("WatchSync", "Watch action " + tag + " unavailable: no connected watch");
+                } else {
+                    String node = connected.iterator().next();
+                    JSONObject response = runWatchAction(node, tag, paramJson);
+                    if (response == null) {
+                        result.putString("error", "action_timeout");
+                        Log.w("WatchSync", "Watch action " + tag + " timed out on " + node);
+                    } else {
+                        int resultCode = response.optInt("result_code", -999);
+                        int customError = response.optInt("custom_error_code", 0);
+                        if (resultCode == 1) {
+                            result.putBoolean("ok", true);
+                        } else {
+                            result.putString("error", "action_failed");
+                            result.putInt("result_code", resultCode);
+                            result.putInt("custom_error_code", customError);
+                        }
+                        Log.i("WatchSync", "Watch action " + tag + " result=" + resultCode
+                            + " custom=" + customError + " node=" + node);
+                    }
+                }
+            } catch (Exception | LinkageError failed) {
+                result.putString("error", "action_failed");
+                Log.w("WatchSync", "Unable to run watch action", failed);
+            }
+            reportWatchSettingResult(id, result);
+        }
+    }
+
+    private JSONObject runWatchAction(String node, String tag, String paramJson) throws Exception {
+        long now = System.currentTimeMillis();
+        JSONObject request = new JSONObject()
+            .put("time_stamp", now)
+            .put("parameter_values", paramJson)
+            .put("tag", tag)
+            .put("instance_id", now)
+            .put("routine_id", 0)
+            .put("transmission_data_version", 1L);
+        synchronized (routineActionLock) {
+            pendingRoutineActionNode = node;
+            pendingRoutineActionResult = null;
+        }
+        try {
+            sendTo(node, ROUTINE_ACTION_PATH, request.toString());
+            long until = SystemClock.elapsedRealtime() + 4_500L;
+            synchronized (routineActionLock) {
+                while (pendingRoutineActionResult == null) {
+                    long remaining = until - SystemClock.elapsedRealtime();
+                    if (remaining <= 0) return null;
+                    routineActionLock.wait(remaining);
+                }
+                return pendingRoutineActionResult;
+            }
+        } finally {
+            synchronized (routineActionLock) {
+                pendingRoutineActionNode = null;
+                pendingRoutineActionResult = null;
+            }
+        }
+    }
+
+    boolean handleRoutineActionMessage(Object message) throws Exception {
+        String path = (String) Reflect.invoke(message, "getPath", NONE);
+        if (!ROUTINE_ACTION_PATH.equals(path)) return false;
+        byte[] bytes = (byte[]) Reflect.invoke(message, "getData", NONE);
+        if (bytes == null || bytes.length == 0 || bytes.length > 16_384) return false;
+        String source = (String) Reflect.invoke(message, "getSourceNodeId", NONE);
+        JSONObject json;
+        try {
+            json = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        } catch (JSONException invalid) {
+            return false;
+        }
+        synchronized (routineActionLock) {
+            if (pendingRoutineActionNode == null) return false;
+            if (source != null && !source.equals(pendingRoutineActionNode)) return false;
+            pendingRoutineActionResult = json;
+            routineActionLock.notifyAll();
+            return true;
+        }
+    }
+
+    private void reportWatchSettingResult(String id, Bundle result) {
+        try {
+            SyncProvider.call(context, "watch_setting_result", id, result);
+        } catch (RuntimeException unavailable) {
+            Log.d("WatchSync", "Watch setting result could not be posted: " + unavailable.getMessage());
         }
     }
 
@@ -726,17 +849,21 @@ final class WearBridge {
     }
 
     private boolean putWatchSetting(String deviceId, String setting, Object value) {
+        return putWatchSetting(deviceId, "Advanced", setting, value);
+    }
+
+    private boolean putWatchSetting(String deviceId, String itemClass, String setting, Object value) {
         try {
             Class<?> manager = type("com.samsung.android.waterplugin.settings.manager.SettingsDataManager");
             Object instance = Reflect.field(manager, "INSTANCE").get(null);
-            Class<?> advanced = type("com.samsung.android.companionservice.settings.dataitem.Advanced");
-            Object entry = Reflect.method(advanced, "valueOf", String.class).invoke(null, setting);
+            Class<?> itemType = type("com.samsung.android.companionservice.settings.dataitem." + itemClass);
+            Object entry = Reflect.method(itemType, "valueOf", String.class).invoke(null, setting);
             Class<?> info = type("com.samsung.android.companionservice.settings.dataitem.data.DataItemInfo");
             Reflect.method(manager, "putDataItem", String.class, info, Object.class)
                 .invoke(instance, deviceId, entry, value);
             return true;
         } catch (Exception | LinkageError unavailable) {
-            Log.w("WatchSync", "Unable to write watch setting " + setting, unavailable);
+            Log.w("WatchSync", "Unable to write watch setting " + itemClass + "." + setting, unavailable);
             return false;
         }
     }
@@ -998,6 +1125,7 @@ final class WearBridge {
 
     boolean handleMessage(Object message, boolean timer) throws Exception {
         String path = (String) Reflect.invoke(message, "getPath", NONE);
+        if (ROUTINE_ACTION_PATH.equals(path) && handleRoutineActionMessage(message)) return true;
         boolean alarmAlertAction = !timer && ("/w_alarm/snooze".equals(path) || "/w_alarm/dismiss".equals(path));
         if (path == null || (timer ? !path.startsWith("/w_timer/") || !on(Config.TIMERS)
                 : !path.startsWith("/w_alarm/")

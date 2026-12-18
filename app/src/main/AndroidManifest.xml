@@ -52,6 +52,14 @@
         <receiver android:name=".DndExpiryReceiver" android:exported="false" />
         <service android:name=".PairingBootJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".WatchActionService" android:exported="true"
+            android:permission="io.github.ericfl1998.hypermodes.permission.EXECUTE_SDK_ACTION">
+            <intent-filter>
+                <action android:name="io.github.ericfl1998.hypermodes.sdk.ACTION_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="io.github.ericfl1998.hypermodes.sdk.ACTION_CATALOG"
+                android:resource="@xml/hypermodes_actions" />
+        </service>
         <provider android:name=".SyncProvider" android:authorities="${applicationId}.state"
             android:exported="true" android:readPermission="${applicationId}.permission.BRIDGE"
             android:grantUriPermissions="true" />

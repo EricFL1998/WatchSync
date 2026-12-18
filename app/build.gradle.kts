@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.ericfl1998.watchsync"
         minSdk = 33
         targetSdk = 36
-        versionCode = 72
-        versionName = "0.9.3"
+        versionCode = 73
+        versionName = "0.9.4"
     }
 
     buildFeatures {
@@ -35,6 +35,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/hypermodes-sdk.aar"))
     compileOnly("io.github.libxposed:api:102.0.0")
     implementation("io.github.libxposed:service:102.0.0")
     implementation("androidx.activity:activity-compose:1.12.4")

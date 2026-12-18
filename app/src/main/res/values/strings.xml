@@ -333,7 +333,6 @@
     <string name="health_calories">Workout calories</string>
     <string name="health_exercise">Supported workouts</string>
     <string name="health_waiting">Waiting for Galaxy Watch data</string>
-    <string name="health_account_unavailable">Open both health apps and sign in before enabling sync.</string>
     <string name="health_account_changed">Health accounts changed. Turn this sync off and back on to confirm the current accounts.</string>
     <string name="health_source_waiting">Waiting for Samsung Health records</string>
     <string name="health_reading">Reading Samsung Health records…</string>
@@ -429,4 +428,29 @@
     <string name="watch_camera_guide_camera_perm_body">Open Xiaomi Camera app info and confirm Nearby devices permission is allowed.</string>
     <string name="watch_camera_guide_plugin_perm_body">Open Galaxy Watch plugin app info and confirm Nearby devices permission is allowed.</string>
     <string name="pairing_routines">Sroutine (mode bridge)</string>
+
+    <!-- HyperModes third-party action SDK -->
+    <string name="sdk_app_label">Watch Sync</string>
+    <string name="sdk_app_description">Control Galaxy Watch display and advanced settings through Watch Sync.</string>
+    <string name="sdk_action_always_on_display">Always-on display</string>
+    <string name="sdk_action_raise_to_wake">Raise to wake</string>
+    <string name="sdk_action_touch_wake">Wake on touch</string>
+    <string name="sdk_action_bezel_wake">Wake on bezel</string>
+    <string name="sdk_action_outdoor_mode">Outdoor mode</string>
+    <string name="sdk_action_auto_low_brightness">Auto low brightness</string>
+    <string name="sdk_action_touch_sensitivity">Touch sensitivity</string>
+    <string name="sdk_action_theater_mode">Theater mode</string>
+    <string name="sdk_action_watch_setting_desc">Change this Galaxy Watch setting. The watch must be connected and the Galaxy Watch plugin enabled in LSPosed.</string>
+    <string name="sdk_param_enabled">State</string>
+    <string name="sdk_true">On</string>
+    <string name="sdk_false">Off</string>
+    <string name="sdk_watch_unavailable">No connected watch found. Connect a watch in Galaxy Wearable first.</string>
+    <string name="sdk_watch_connect_required">Connect your watch and enable the Galaxy Watch plugin scope in LSPosed.</string>
+    <string name="sdk_watch_timeout">The watch plugin did not respond. Open Galaxy Wearable and confirm the watch is connected.</string>
+    <string name="sdk_watch_write_failed">The watch did not accept this setting.</string>
+
+    <string name="sdk_action_watch_dnd">Watch Do Not Disturb</string>
+    <string name="sdk_action_power_saving">Power saving</string>
+    <string name="sdk_watch_power_saving_blocked">The watch is in power saving mode and cannot change this setting.</string>
+    <string name="sdk_watch_sleep_mode_blocked">The watch is in Sleep mode and cannot change this setting.</string>
 </resources>

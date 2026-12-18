@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<catalog schemaVersion="1" protocolVersion="1"
+    appLabel="@string/sdk_app_label"
+    description="@string/sdk_app_description">
+    <action id="set_always_on_display" label="@string/sdk_action_always_on_display"
+        description="@string/sdk_action_watch_setting_desc" kind="setting" contractVersion="1">
+        <param id="enabled" type="boolean" label="@string/sdk_param_enabled"
+            trueLabel="@string/sdk_true" falseLabel="@string/sdk_false" />
+    </action>
+    <action id="set_raise_to_wake" label="@string/sdk_action_raise_to_wake"
+        description="@string/sdk_action_watch_setting_desc" kind="setting" contractVersion="1">
+        <param id="enabled" type="boolean" label="@string/sdk_param_enabled"
+            trueLabel="@string/sdk_true" falseLabel="@string/sdk_false" />
+    </action>
+    <action id="set_touch_wake" label="@string/sdk_action_touch_wake"
+        description="@string/sdk_action_watch_setting_desc" kind="setting" contractVersion="1">
+        <param id="enabled" type="boolean" label="@string/sdk_param_enabled"
+            trueLabel="@string/sdk_true" falseLabel="@string/sdk_false" />
+    </action>
+    <action id="set_bezel_wake" label="@string/sdk_action_bezel_wake"
+        description="@string/sdk_action_watch_setting_desc" kind="setting" contractVersion="1">
+        <param id="enabled" type="boolean" label="@string/sdk_param_enabled"
+            trueLabel="@string/sdk_true" falseLabel="@string/sdk_false" />
+    </action>
+    <action id="set_watch_dnd" label="@string/sdk_action_watch_dnd"
+        description="@string/sdk_action_watch_setting_desc" kind="setting" contractVersion="1">
+        <param id="enabled" type="boolean" label="@string/sdk_param_enabled"
+            trueLabel="@string/sdk_true" falseLabel="@string/sdk_false" />
+    </action>
+    <action id="set_power_saving" label="@string/sdk_action_power_saving"
+        description="@string/sdk_action_watch_setting_desc" kind="setting" contractVersion="1">
+        <param id="enabled" type="boolean" label="@string/sdk_param_enabled"
+            trueLabel="@string/sdk_true" falseLabel="@string/sdk_false" />
+    </action>
+</catalog>

@@ -993,7 +993,7 @@ class MainActivity : ComponentActivity() {
             "no_records" -> getString(R.string.health_no_records)
             "source_error" -> getString(R.string.health_read_error)
             "destination_error" -> getString(R.string.health_write_error)
-            "account_unavailable" -> getString(R.string.health_account_unavailable)
+            "account_unavailable" -> getString(R.string.health_waiting)
             "account_changed" -> getString(R.string.health_account_changed)
             else -> getString(R.string.health_waiting)
         })
@@ -1030,7 +1030,7 @@ class MainActivity : ComponentActivity() {
         BasicComponent(title = when (state?.getString("status")) {
             "pending" -> getString(R.string.scale_pending)
             "destination_error" -> getString(R.string.scale_destination_error)
-            "account_unavailable" -> getString(R.string.health_account_unavailable)
+            "account_unavailable" -> getString(R.string.health_waiting)
             "account_changed" -> getString(R.string.health_account_changed)
             "written" -> if (conflicts > 0) getString(R.string.scale_conflicts)
                 else if (inserted > 0) resources.getQuantityString(R.plurals.scale_written, inserted, inserted)

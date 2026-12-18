@@ -36,9 +36,13 @@ public final class SyncProvider extends ContentProvider {
     static final Uri RECORDING_EVENT = URI.buildUpon().appendPath("recording").build();
     static final Uri BUDS_EVENT = URI.buildUpon().appendPath("buds").build();
     static final Uri BUDS_COMMAND_EVENT = URI.buildUpon().appendPath("buds-command").build();
+    static final Uri WATCH_SETTING_EVENT = URI.buildUpon().appendPath("watch-setting").build();
     static final int MAX_PAYLOAD = 160_000;
     private final ArrayList<Bundle> commands = new ArrayList<>();
     private final ArrayDeque<Bundle> budsCommands = new ArrayDeque<>();
+    private final ArrayDeque<Bundle> watchSettingCommands = new ArrayDeque<>();
+    private final java.util.Map<String, Bundle> watchSettingResults = new java.util.HashMap<>();
+    private long nextWatchSettingId = 0;
     private final EnumMap<NotificationPolicy.ClockAlert, NotificationPolicy.ClockReceipt> clockReceipts =
         new EnumMap<>(NotificationPolicy.ClockAlert.class);
     private final ArrayDeque<Bundle> hyperModesCommands = new ArrayDeque<>();
@@ -637,6 +641,56 @@ public final class SyncProvider extends ContentProvider {
                         Bundle next = budsCommands.pollFirst();
                         return next == null ? Bundle.EMPTY : next;
                     }
+                }
+                case "watch_setting_apply" -> {
+                    require(own);
+                    if (extras == null) return Bundle.EMPTY;
+                    String tag = extras.getString("action_tag", "");
+                    String paramJson = extras.getString("param_json", "");
+                    if (!tag.matches("[a-z_]{1,40}") || paramJson.isEmpty() || paramJson.length() > 4096) {
+                        return Bundle.EMPTY;
+                    }
+                    long now = SystemClock.elapsedRealtime();
+                    watchSettingCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                    while (watchSettingCommands.size() >= 16) watchSettingCommands.pollFirst();
+                    String id = Long.toString(++nextWatchSettingId);
+                    Bundle cmd = new Bundle();
+                    cmd.putString("id", id);
+                    cmd.putString("tag", tag);
+                    cmd.putString("param_json", paramJson);
+                    cmd.putLong("time", now);
+                    watchSettingCommands.addLast(cmd);
+                    Bundle result = new Bundle();
+                    result.putString("id", id);
+                    notifyAt(WATCH_SETTING_EVENT);
+                    return result;
+                }
+                case "watch_setting_take" -> {
+                    require(plugin);
+                    long now = SystemClock.elapsedRealtime();
+                    watchSettingCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                    Bundle next = watchSettingCommands.pollFirst();
+                    return next == null ? Bundle.EMPTY : new Bundle(next);
+                }
+                case "watch_setting_result" -> {
+                    require(plugin);
+                    if (arg == null || arg.length() > 40 || extras == null) return Bundle.EMPTY;
+                    watchSettingResults.put(arg, new Bundle(extras));
+                    notifyAt(WATCH_SETTING_EVENT);
+                    return Bundle.EMPTY;
+                }
+                case "watch_setting_poll" -> {
+                    require(own);
+                    if (arg == null) return Bundle.EMPTY;
+                    Bundle result = watchSettingResults.remove(arg);
+                    return result == null ? Bundle.EMPTY : result;
+                }
+                case "watch_setting_cancel" -> {
+                    require(own);
+                    if (arg == null) return Bundle.EMPTY;
+                    watchSettingCommands.removeIf(entry -> arg.equals(entry.getString("id")));
+                    watchSettingResults.remove(arg);
+                    return Bundle.EMPTY;
                 }
                 case "refresh" -> {
                     require(own);

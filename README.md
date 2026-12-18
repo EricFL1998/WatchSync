@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.9.3**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.9.4**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -146,6 +146,20 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 - [三星统一手表管理器](https://galaxystore.samsung.com/detail/com.samsung.wearable.watchuniteplugin)
 - [小米应用后台自启动说明](https://www.mi.com/uk/support/faq/details/KA-507608/)
 
+
+## HyperModes 第三方操作 SDK
+
+Watch Sync 0.9.4 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 HyperModes 5.0 后，可在 HyperModes 的「模式 → 更多设置 → 应用操作」或「自动化 → 添加操作 → 第三方应用」中发现「手表同步」，授权后控制 Galaxy Watch：
+
+- 息屏显示
+- 抬腕亮屏
+- 触碰亮屏
+- 旋转表圈亮屏
+- 手表勿扰模式
+- 省电模式
+
+操作通过 HyperModes SDK 的 `WatchActionService` 执行，并由 Galaxy Watch 插件进程向手表原生 Routines 动作处理器发送 `/routine/actionHandler/runAction`。需要保持手表已连接，并在 LSPosed 中启用 Galaxy Watch 插件作用域。首次使用会在 HyperModes 中按应用包名和签名请求授权。
+
 ## 构建与验证
 
 使用 JDK 17 或更新版本和 Android SDK 37.2。项目内置 Gradle 9.6.1 Wrapper。
@@ -154,7 +168,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.9.3 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.9.4 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
 
 - [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

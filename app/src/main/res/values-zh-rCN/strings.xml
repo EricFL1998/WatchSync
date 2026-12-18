@@ -330,7 +330,6 @@
     <string name="health_calories">运动热量</string>
     <string name="health_exercise">支持的运动记录</string>
     <string name="health_waiting">等待 Galaxy Watch 新记录</string>
-    <string name="health_account_unavailable">请打开两个健康 App 并登录，再开启同步。</string>
     <string name="health_account_changed">健康账号已变更。请关闭再开启此项同步，以确认当前账号。</string>
     <string name="health_source_waiting">等待三星健康提供记录</string>
     <string name="health_reading">正在读取三星健康记录…</string>
@@ -426,4 +425,29 @@
     <string name="watch_camera_guide_camera_perm_body">打开小米相机应用信息，确认已允许「附近的设备」权限。</string>
     <string name="watch_camera_guide_plugin_perm_body">打开 Galaxy Watch 插件应用信息，确认已允许「附近的设备」权限。</string>
     <string name="pairing_routines">Sroutine（模式中转）</string>
+
+    <!-- HyperModes third-party action SDK -->
+    <string name="sdk_app_label">手表同步</string>
+    <string name="sdk_app_description">通过手表同步控制 Galaxy Watch 的显示和高级设置。</string>
+    <string name="sdk_action_always_on_display">息屏显示</string>
+    <string name="sdk_action_raise_to_wake">抬腕亮屏</string>
+    <string name="sdk_action_touch_wake">触碰亮屏</string>
+    <string name="sdk_action_bezel_wake">旋转表圈亮屏</string>
+    <string name="sdk_action_outdoor_mode">户外模式</string>
+    <string name="sdk_action_auto_low_brightness">自动低亮度</string>
+    <string name="sdk_action_touch_sensitivity">触摸灵敏度</string>
+    <string name="sdk_action_theater_mode">剧院模式</string>
+    <string name="sdk_action_watch_setting_desc">修改 Galaxy Watch 对应设置。需要连接手表并在 LSPosed 中启用 Galaxy Watch 插件作用域。</string>
+    <string name="sdk_param_enabled">状态</string>
+    <string name="sdk_true">开启</string>
+    <string name="sdk_false">关闭</string>
+    <string name="sdk_watch_unavailable">未找到已连接的手表，请先通过 Galaxy Wearable 连接手表。</string>
+    <string name="sdk_watch_connect_required">请连接手表并在 LSPosed 中启用 Galaxy Watch 插件作用域。</string>
+    <string name="sdk_watch_timeout">手表插件未响应，请打开 Galaxy Wearable 并确认手表已连接。</string>
+    <string name="sdk_watch_write_failed">手表未接受该设置。</string>
+
+    <string name="sdk_action_watch_dnd">手表勿扰模式</string>
+    <string name="sdk_action_power_saving">省电模式</string>
+    <string name="sdk_watch_power_saving_blocked">手表处于省电模式，无法修改该设置。</string>
+    <string name="sdk_watch_sleep_mode_blocked">手表处于睡眠模式，无法修改该设置。</string>
 </resources>

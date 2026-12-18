@@ -434,6 +434,19 @@ public final class WatchModule extends XposedModule {
                     return result;
                 });
         });
+        safely("watch routine action response hook", () -> {
+            Class<?> listener = Reflect.type(loader,
+                "com.samsung.android.companionservice.settings.SettingsWearableListenerService");
+            Class<?> event = WearWire.of(loader).messageEvent();
+            hook(Reflect.method(listener, "onMessageReceived", event)).intercept(chain -> {
+                try {
+                    if (wear.handleRoutineActionMessage(chain.getArg(0))) return null;
+                } catch (Exception e) {
+                    Log.w(TAG, "Watch routine action response could not be read", e);
+                }
+                return chain.proceed();
+            });
+        });
         safely("keep watch bedtime sync enabled", () -> {
             Class<?> companion = Reflect.type(loader,
                 "com.samsung.android.companionservice.service.SettingsCompanion");
