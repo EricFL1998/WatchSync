@@ -3,12 +3,10 @@ package io.github.watchsync;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
-import android.widget.ImageView;
 import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -248,24 +246,21 @@ final class XiaomiHealthDeviceList {
             return chain.proceed();
         });
         module.hook(Reflect.method(statusView, "setStatus", int.class)).intercept(chain -> {
-            if (pretendCurrent) {
-                WatchDeviceState state = queryState(app);
-                if (state.visible()) {
-                    applyFakeStatus(chain.getThisObject(), app, state);
-                    return null;
-                }
-            }
+            if (applyFakeStatusIfCurrent(chain.getThisObject(), app)) return null;
             return chain.proceed();
         });
-        module.hook(Reflect.method(statusView, "setIcon", String.class)).intercept(chain -> {
-            if (pretendCurrent) {
-                WatchDeviceState state = queryState(app);
-                if (state.visible() && applyFakeIcon(chain.getThisObject(), app, loader)) {
-                    return null;
-                }
-            }
+        module.hook(Reflect.method(statusView, "setStatus", String.class)).intercept(chain -> {
+            if (applyFakeStatusIfCurrent(chain.getThisObject(), app)) return null;
             return chain.proceed();
         });
+    }
+
+    private static boolean applyFakeStatusIfCurrent(Object view, Context app) {
+        if (!pretendCurrent) return false;
+        WatchDeviceState state = queryState(app);
+        if (!state.visible()) return false;
+        applyFakeStatus(view, app, state);
+        return true;
     }
 
     private static void applyFakeStatus(Object view, Context app, WatchDeviceState state) {
@@ -274,34 +269,13 @@ final class XiaomiHealthDeviceList {
             var battery = Reflect.get(view, "mTvBatteryStatus");
             var button = Reflect.get(view, "mTvSynchronized");
             if (status instanceof TextView tv) {
+                tv.setVisibility(View.VISIBLE);
                 tv.setText(batteryStatusText(app, state.battery()));
             }
             if (battery instanceof TextView tv) tv.setText("");
             if (button instanceof View v) v.setVisibility(View.GONE);
         } catch (ReflectiveOperationException e) {
             Log.d(TAG, "Unable to update fake wearable status", e);
-        }
-    }
-
-    private static boolean applyFakeIcon(Object view, Context app, ClassLoader loader) {
-        try {
-            Drawable icon = null;
-            var resources = app.getPackageManager().getResourcesForApplication(BuildConfig.APPLICATION_ID);
-            int resId = resources.getIdentifier("ic_watch_outline", "drawable", BuildConfig.APPLICATION_ID);
-            if (resId != 0) icon = resources.getDrawable(resId, null);
-            Object bandIcon = Reflect.get(view, "mBandIcon");
-            if (bandIcon instanceof ImageView iv) {
-                if (icon != null) iv.setImageDrawable(icon);
-                else iv.setImageDrawable(null);
-            }
-            for (String field : new String[]{"mTopFaceIcon", "mBottomFaceIcon"}) {
-                Object face = Reflect.get(view, field);
-                if (face instanceof View v) v.setVisibility(View.GONE);
-            }
-            return true;
-        } catch (Exception e) {
-            Log.d(TAG, "Unable to update fake wearable icon", e);
-            return false;
         }
     }
 
