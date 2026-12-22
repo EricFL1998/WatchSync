@@ -15,7 +15,8 @@ final class XiaomiHealthDeviceList {
     static final String WATCH_DID = "watchsync:galaxy_watch";
     static final String WATCH_MODEL = "samsung.galaxy.watch";
     private static final String ADD_NEW_DID = "did-1";
-    private static final int CONNECT_STATUS_CONNECTED = 2;
+    private static final int CONNECT_STATUS_CONNECTED = 3;
+    private static final int ECO_CONNECT_STATUS_CONNECTED = 2;
     private static final int CONNECT_STATUS_DISCONNECTED = 0;
     private static final int THIRD_PARTY_DEVICE_TYPE = 5;
 
@@ -104,6 +105,15 @@ final class XiaomiHealthDeviceList {
                 items.add(index, detail);
             });
             return result;
+        });
+
+        module.hook(Reflect.method(detailClass, "getDes")).intercept(chain -> {
+            Object detail = chain.getThisObject();
+            if (isSynthetic(detail)) {
+                String battery = batteryStatusText(app, detail);
+                if (battery != null) return battery;
+            }
+            return chain.proceed();
         });
 
         for (Method m : vmClass.getDeclaredMethods()) {
@@ -195,6 +205,23 @@ final class XiaomiHealthDeviceList {
         }
     }
 
+    private static String batteryStatusText(Context app, Object detail) {
+        try {
+            Object battery = Reflect.invoke(detail, "getBattery", new Class<?>[0]);
+            if (battery == null) return null;
+            Object value = Reflect.invoke(battery, "getBattery", new Class<?>[0]);
+            if (!(value instanceof Integer level) || level < 0 || level > 100) return null;
+            try {
+                int resId = app.getResources().getIdentifier(
+                    "eco_device_electric_value_percent", "string", Config.XIAOMI_HEALTH);
+                if (resId != 0) return app.getResources().getString(resId, level);
+            } catch (RuntimeException ignored) { }
+            return level + "%";
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
     private static Object buildDeviceDetail(Class<?> detailClass, Class<?> batteryClass, WatchDeviceState state)
             throws ReflectiveOperationException {
         Object detail = detailClass.getDeclaredConstructor().newInstance();
@@ -224,7 +251,7 @@ final class XiaomiHealthDeviceList {
         Reflect.invoke(detail, "setIcon", new Class<?>[]{String.class}, "");
         Reflect.invoke(detail, "setConnecting", new Class<?>[]{boolean.class}, false);
         Reflect.invoke(detail, "setConnectStatus", new Class<?>[]{int.class},
-            state.connected() ? CONNECT_STATUS_CONNECTED : CONNECT_STATUS_DISCONNECTED);
+            state.connected() ? ECO_CONNECT_STATUS_CONNECTED : CONNECT_STATUS_DISCONNECTED);
         Reflect.invoke(detail, "setCurrent", new Class<?>[]{boolean.class}, false);
         Reflect.invoke(detail, "setEco", new Class<?>[]{boolean.class}, false);
         Reflect.invoke(detail, "setDeviceType", new Class<?>[]{int.class}, THIRD_PARTY_DEVICE_TYPE);
