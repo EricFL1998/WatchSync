@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.9.4**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.9.5**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -96,6 +96,10 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 将小米运动健康（`com.mi.health`）加入作用域，重新打开 Watch Sync 刷新跨进程授权，开启 **在小米运动健康中显示手表状态** 并重启小米运动健康。设备页会显示 Galaxy Wearable 状态，过期的连接不会继续显示为在线。此状态徽标不参与设备绑定。
 
+### 在融合设备中心显示手表
+
+在小米运动健康作用域中加入 Galaxy Watch 插件，重启相关应用后开启 **健康 → 小米运动健康 → 在融合设备中心显示手表**。手表连接时，融合设备中心会将 Galaxy Watch 显示为健康设备；点按手表可查看电量并使用查找响铃。该功能使用小米运动健康的设备中心接口和查找接口，并在手表断开或关闭开关后移除条目。查找响铃依赖手表端的三星查找服务和已启用的 Galaxy Watch 插件作用域。
+
 ### Galaxy Watch 数据写入小米运动健康
 
 在 LSPosed 选择三星健康和小米运动健康，重启并登录两个应用。打开 **健康 → 健康数据 → 自动注入健康数据**，选择要接收的类型。三星健康收到记录后可以触发自动读取，两端进程可用时也可补扫。HyperOS 强行结束进程后，重新打开相应应用可恢复桥接。
@@ -149,7 +153,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ## HyperModes 第三方操作 SDK
 
-Watch Sync 0.9.4 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 HyperModes 5.0 后，可在 HyperModes 的「模式 → 更多设置 → 应用操作」或「自动化 → 添加操作 → 第三方应用」中发现「手表同步」，授权后控制 Galaxy Watch：
+Watch Sync 0.9.5 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 HyperModes 5.0 后，可在 HyperModes 的「模式 → 更多设置 → 应用操作」或「自动化 → 添加操作 → 第三方应用」中发现「手表同步」，授权后控制 Galaxy Watch：
 
 - 息屏显示
 - 抬腕亮屏
@@ -168,7 +172,7 @@ Watch Sync 0.9.4 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 Hyp
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.9.4 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.9.5 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
 
 - [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

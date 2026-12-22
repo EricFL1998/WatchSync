@@ -227,6 +227,8 @@ public final class WatchModule extends XposedModule {
             xiaomiHealthHooked = true;
             installFeature("Xiaomi Health scale export", () -> XiaomiScaleSource.install(this, app, loader, prefs, pkg.equals(processName)));
             installFeature("Xiaomi Health watch battery widget", () -> WatchBatteryBridge.installXiaomiHealth(this, app, loader));
+            installFeature("Xiaomi Fusion Device Center", () -> WatchDeviceCenterBridge.install(
+                this, app, loader, prefs, (pkg + ":device").equals(processName)));
             if (pkg.equals(processName)) {
                 installFeature("Xiaomi Health open trigger", () -> XiaomiHealthData.installTrigger(this, app, loader));
                 installFeature("Xiaomi Health device list", () -> XiaomiHealthDeviceList.install(this, app, loader));
@@ -406,6 +408,7 @@ public final class WatchModule extends XposedModule {
             });
         });
         installFeature("watch battery widget bridge", () -> WatchBatteryBridge.installPlugin(this, loader, app));
+        installFeature("watch find bridge", () -> WatchFindBridge.install(this, app, loader, prefs));
         safely("native Xiaomi SMS", () -> MessagesBridge.install(this, loader, app, prefs, wear));
         safely("native calendar", () -> CalendarBridge.install(this, loader, app, prefs));
         installFeature("Android gallery albums", () -> GalleryAlbums.install(this, loader, app));

@@ -295,6 +295,8 @@
     <string name="xiaomi_health_scope">Enable Xiaomi Health in the LSPosed module scope.</string>
     <string name="xiaomi_health_indicator">Watch status in Xiaomi Health</string>
     <string name="xiaomi_health_indicator_summary">Show the Galaxy Wearable connection in the Xiaomi Health Devices tab.</string>
+    <string name="xiaomi_device_center">Show watch in Fusion Device Center</string>
+    <string name="xiaomi_device_center_summary">Show the Galaxy Watch in Xiaomi Fusion Device Center with battery status and find-watch ringing.</string>
     <string name="xiaomi_badge_connected">Galaxy Watch · Connected via Galaxy Wearable</string>
     <string name="xiaomi_badge_disconnected">Galaxy Watch · Galaxy Wearable disconnected</string>
     <string name="xiaomi_badge_unavailable">Galaxy Watch · Connection unknown</string>

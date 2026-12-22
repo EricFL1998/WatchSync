@@ -27,6 +27,7 @@ final class Config {
     static final String SCALE_COMPOSITION = "xiaomi_scale_composition";
     static final String XIAOMI_HEALTH_DATA = "xiaomi_health_data";
     static final String XIAOMI_HEALTH_INDICATOR = "xiaomi_health_indicator";
+    static final String XIAOMI_DEVICE_CENTER = "xiaomi_device_center";
     static final String SAMSUNG_CLOCK = "com.sec.android.app.clockpackage";
     static final String PREFS = "watch_sync";
     static final String ALARMS = "alarms";

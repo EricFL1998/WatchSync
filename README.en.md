@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.9.4. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.9.5. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -104,7 +104,7 @@ The beta reads the active Xiaomi preview surface and sends its centre crop as 64
 
 ## HyperModes third-party action SDK
 
-Watch Sync 0.9.4 integrates the HyperModes 5.0 third-party action SDK. With HyperModes 5.0 installed, **Modes → More settings → App actions** and **Automations → Add action → Third-party apps** discover **Watch Sync** and expose these Galaxy Watch controls after authorization:
+Watch Sync 0.9.5 integrates the HyperModes 5.0 third-party action SDK. With HyperModes 5.0 installed, **Modes → More settings → App actions** and **Automations → Add action → Third-party apps** discover **Watch Sync** and expose these Galaxy Watch controls after authorization:
 
 - Always-on display
 - Raise to wake
@@ -119,7 +119,7 @@ Actions run through the SDK `WatchActionService`; the hooked Galaxy Watch plugin
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.9.4 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.9.5 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)
@@ -131,6 +131,10 @@ An event record carries its schedule and its reminder offset. Those fields go th
 ## Xiaomi Health
 
 The third tab controls a separate LSPosed hook for Xiaomi Health (`com.mi.health`). Add that app to the module scope, reopen Watch Sync to grant its bridge URI, enable **Watch status in Xiaomi Health**, and restart Xiaomi Health. The Devices tab shows a Galaxy Wearable badge. The badge checks the latest Galaxy Watch plugin result, expires a stale connection, and leaves Xiaomi Health’s pairing and device database alone.
+
+### Fusion Device Center
+
+Keep the Galaxy Watch plugin in the module scope, restart the related apps, and enable **Health → Xiaomi Health → Show watch in Fusion Device Center**. While the watch is connected, Xiaomi Fusion Device Center lists the Galaxy Watch as a health device. Tapping it shows the battery level and offers find-watch ringing. The module uses Xiaomi Health’s device-center and find-device interfaces and removes its entry when the watch disconnects or the switch is turned off. Find-watch ringing depends on the watch’s Samsung Find service and the enabled Galaxy Watch plugin scope.
 
 ### Automatic Galaxy Watch health data insertion
 

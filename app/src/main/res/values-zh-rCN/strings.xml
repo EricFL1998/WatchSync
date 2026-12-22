@@ -293,6 +293,8 @@
     <string name="xiaomi_health_scope">请将小米运动健康加入 LSPosed 模块作用域。</string>
     <string name="xiaomi_health_indicator">在小米运动健康中显示手表状态</string>
     <string name="xiaomi_health_indicator_summary">在小米运动健康的设备页显示 Galaxy Wearable 连接状态。</string>
+    <string name="xiaomi_device_center">在融合设备中心显示手表</string>
+    <string name="xiaomi_device_center_summary">以小米手表的方式在融合设备中心显示 Galaxy Watch，支持查看电量和查找响铃。</string>
     <string name="xiaomi_badge_connected">Galaxy Watch · Galaxy Wearable 已连接</string>
     <string name="xiaomi_badge_disconnected">Galaxy Watch · Galaxy Wearable 未连接</string>
     <string name="xiaomi_badge_unavailable">Galaxy Watch · 连接状态未知</string>

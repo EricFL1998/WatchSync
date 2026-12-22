@@ -37,12 +37,17 @@ public final class SyncProvider extends ContentProvider {
     static final Uri BUDS_EVENT = URI.buildUpon().appendPath("buds").build();
     static final Uri BUDS_COMMAND_EVENT = URI.buildUpon().appendPath("buds-command").build();
     static final Uri WATCH_SETTING_EVENT = URI.buildUpon().appendPath("watch-setting").build();
+    static final Uri WATCH_STATE_EVENT = URI.buildUpon().appendPath("watch-state").build();
+    static final Uri WATCH_FIND_EVENT = URI.buildUpon().appendPath("watch-find").build();
     static final int MAX_PAYLOAD = 160_000;
     private final ArrayList<Bundle> commands = new ArrayList<>();
     private final ArrayDeque<Bundle> budsCommands = new ArrayDeque<>();
     private final ArrayDeque<Bundle> watchSettingCommands = new ArrayDeque<>();
     private final java.util.Map<String, Bundle> watchSettingResults = new java.util.HashMap<>();
     private long nextWatchSettingId = 0;
+    private final ArrayDeque<Bundle> watchFindCommands = new ArrayDeque<>();
+    private final java.util.Map<String, Bundle> watchFindResults = new java.util.HashMap<>();
+    private long nextWatchFindId = 0;
     private final EnumMap<NotificationPolicy.ClockAlert, NotificationPolicy.ClockReceipt> clockReceipts =
         new EnumMap<>(NotificationPolicy.ClockAlert.class);
     private final ArrayDeque<Bundle> hyperModesCommands = new ArrayDeque<>();
@@ -190,6 +195,8 @@ public final class SyncProvider extends ContentProvider {
             boolean samsungHealth = Config.SAMSUNG_HEALTH.equals(caller) && Config.trustedForSync(info, Config.SAMSUNG_HEALTH);
             boolean xiaomiBluetooth = Config.XIAOMI_BLUETOOTH.equals(caller)
                 && Config.trustedForSync(info, Config.XIAOMI_BLUETOOTH);
+            boolean xiaomiHealth = Config.XIAOMI_HEALTH.equals(caller)
+                && Config.trustedForSync(info, Config.XIAOMI_HEALTH);
             if (plugin && !caller.equals(state.getString("active_watch_package", null))) {
                 state.edit().putString("active_watch_package", caller).apply();
             }
@@ -473,6 +480,7 @@ public final class SyncProvider extends ContentProvider {
                             || "hypermodes".equals(arg)) require(plugin);
                     state.edit().putString("status_" + arg, bounded(extras, "value"))
                         .putLong("status_time_" + arg, System.currentTimeMillis()).apply();
+                    if ("connection".equals(arg)) notifyAt(WATCH_STATE_EVENT);
                 }
                 case "health_connection" -> {
                     require(Config.XIAOMI_HEALTH.equals(caller) && Config.trustedForSync(info, Config.XIAOMI_HEALTH));
@@ -566,10 +574,9 @@ public final class SyncProvider extends ContentProvider {
                         edit.putString("watch_battery_name", name.trim());
                     }
                     edit.apply();
+                    notifyAt(WATCH_STATE_EVENT);
                 }
                 case "get_watch_battery" -> {
-                    boolean xiaomiHealth = Config.XIAOMI_HEALTH.equals(caller)
-                        && Config.trustedForSync(info, Config.XIAOMI_HEALTH);
                     require(own || xiaomiHealth);
                     Bundle result = new Bundle();
                     result.putBoolean("connected", state.getBoolean("watch_battery_connected", false));
@@ -641,6 +648,43 @@ public final class SyncProvider extends ContentProvider {
                         Bundle next = budsCommands.pollFirst();
                         return next == null ? Bundle.EMPTY : next;
                     }
+                }
+                case "watch_find_command" -> {
+                    require(xiaomiHealth);
+                    if (extras == null) return Bundle.EMPTY;
+                    long now = SystemClock.elapsedRealtime();
+                    watchFindCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                    while (watchFindCommands.size() >= 16) watchFindCommands.pollFirst();
+                    String id = Long.toString(++nextWatchFindId);
+                    Bundle cmd = new Bundle();
+                    cmd.putString("id", id);
+                    cmd.putBoolean("start", extras.getBoolean("start", true));
+                    cmd.putLong("time", now);
+                    watchFindCommands.addLast(cmd);
+                    notifyAt(WATCH_FIND_EVENT);
+                    Bundle result = new Bundle();
+                    result.putString("id", id);
+                    return result;
+                }
+                case "watch_find_take" -> {
+                    require(plugin);
+                    long now = SystemClock.elapsedRealtime();
+                    watchFindCommands.removeIf(entry -> now - entry.getLong("time") >= 15_000L);
+                    Bundle next = watchFindCommands.pollFirst();
+                    return next == null ? Bundle.EMPTY : new Bundle(next);
+                }
+                case "watch_find_result" -> {
+                    require(plugin);
+                    if (arg == null || arg.length() > 40 || extras == null) return Bundle.EMPTY;
+                    watchFindResults.put(arg, new Bundle(extras));
+                    notifyAt(WATCH_FIND_EVENT);
+                    return Bundle.EMPTY;
+                }
+                case "watch_find_poll" -> {
+                    require(xiaomiHealth);
+                    if (arg == null) return Bundle.EMPTY;
+                    Bundle result = watchFindResults.remove(arg);
+                    return result == null ? Bundle.EMPTY : result;
                 }
                 case "watch_setting_apply" -> {
                     require(own);

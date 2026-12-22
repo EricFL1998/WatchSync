@@ -819,6 +819,9 @@ class MainActivity : ComponentActivity() {
                             Feature(preferences, Config.XIAOMI_HEALTH_INDICATOR,
                                 getString(R.string.xiaomi_health_indicator),
                                 getString(R.string.xiaomi_health_indicator_summary), available = xiaomiHealthReady)
+                            Feature(preferences, Config.XIAOMI_DEVICE_CENTER,
+                                getString(R.string.xiaomi_device_center),
+                                getString(R.string.xiaomi_device_center_summary), available = xiaomiHealthReady)
                             BasicComponent(title = connection.title, summary = connection.detail)
                             val healthVisible = pagerState.settledPage == page
                             val samsungHealthReady = samsungHealthDataSupported && samsungHealthScoped
