@@ -1,9 +1,15 @@
 package io.github.watchsync;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -14,6 +20,7 @@ final class XiaomiHealthDeviceList {
     private static final String TAG = "WatchSync";
     static final String WATCH_DID = "watchsync:galaxy_watch";
     static final String WATCH_MODEL = "samsung.galaxy.watch";
+    private static volatile boolean pretendCurrent;
     private static final String ADD_NEW_DID = "did-1";
     private static final int CONNECT_STATUS_CONNECTED = 3;
     private static final int ECO_CONNECT_STATUS_CONNECTED = 2;
@@ -56,6 +63,7 @@ final class XiaomiHealthDeviceList {
     static void install(WatchModule module, Context app, ClassLoader loader) {
         WatchModule.safely("Xiaomi Health manager device list", () -> installManagerList(module, app, loader));
         WatchModule.safely("Xiaomi Health other devices tab", () -> installOtherDeviceTab(module, app, loader));
+        WatchModule.safely("Xiaomi Health wearable device page", () -> installWearablePage(module, app, loader));
     }
 
     private static WatchDeviceState queryState(Context app) {
@@ -130,9 +138,18 @@ final class XiaomiHealthDeviceList {
             Class<?>[] params = m.getParameterTypes();
             if (params.length != 4 || params[1] != detailClass) continue;
             if (m.getName().contains("lambda$6")) {
+                final int switchButtonId = app.getResources().getIdentifier(
+                    "device_tv_item_bound_device_switch", "id", Config.XIAOMI_HEALTH);
                 module.hook(m).intercept(chain -> {
                     if (isSynthetic(chain.getArg(1))) {
-                        openWatchCompanion(app);
+                        Object clicked = chain.getArg(3);
+                        if (clicked instanceof View view && (switchButtonId == 0 || view.getId() == switchButtonId)) {
+                            pretendCurrent = true;
+                            openWearablePage(chain.getArg(0), app);
+                            if (chain.getArg(0) instanceof Activity activity) activity.finish();
+                        } else {
+                            openWatchCompanion(app);
+                        }
                         return kotlinUnit(loader);
                     }
                     return chain.proceed();
@@ -205,21 +222,109 @@ final class XiaomiHealthDeviceList {
         }
     }
 
+    private static void openWearablePage(Object managerActivity, Context app) {
+        Context context = managerActivity instanceof Context c ? c : app;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("mihealth://intent?pageType=devicetab"));
+            intent.setPackage(Config.XIAOMI_HEALTH);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            context.startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.d(TAG, "Unable to open Xiaomi Health wearable page", e);
+        }
+    }
+
+    private static void installWearablePage(WatchModule module, Context app, ClassLoader loader)
+            throws ReflectiveOperationException {
+        Class<?> statusView = Reflect.type(loader,
+            "com.xiaomi.fitness.device.manager.ui.tab.DeviceStatusView");
+        module.hook(Reflect.method(statusView, "setName", String.class)).intercept(chain -> {
+            if (pretendCurrent) {
+                WatchDeviceState state = queryState(app);
+                if (state.visible()) {
+                    return chain.proceed(new Object[]{state.name()});
+                }
+            }
+            return chain.proceed();
+        });
+        module.hook(Reflect.method(statusView, "setStatus", int.class)).intercept(chain -> {
+            if (pretendCurrent) {
+                WatchDeviceState state = queryState(app);
+                if (state.visible()) {
+                    applyFakeStatus(chain.getThisObject(), app, state);
+                    return null;
+                }
+            }
+            return chain.proceed();
+        });
+        module.hook(Reflect.method(statusView, "setIcon", String.class)).intercept(chain -> {
+            if (pretendCurrent) {
+                WatchDeviceState state = queryState(app);
+                if (state.visible() && applyFakeIcon(chain.getThisObject(), app, loader)) {
+                    return null;
+                }
+            }
+            return chain.proceed();
+        });
+    }
+
+    private static void applyFakeStatus(Object view, Context app, WatchDeviceState state) {
+        try {
+            var status = Reflect.get(view, "mTvStatus");
+            var battery = Reflect.get(view, "mTvBatteryStatus");
+            var button = Reflect.get(view, "mTvSynchronized");
+            if (status instanceof TextView tv) {
+                tv.setText(batteryStatusText(app, state.battery()));
+            }
+            if (battery instanceof TextView tv) tv.setText("");
+            if (button instanceof View v) v.setVisibility(View.GONE);
+        } catch (ReflectiveOperationException e) {
+            Log.d(TAG, "Unable to update fake wearable status", e);
+        }
+    }
+
+    private static boolean applyFakeIcon(Object view, Context app, ClassLoader loader) {
+        try {
+            Drawable icon = null;
+            var resources = app.getPackageManager().getResourcesForApplication(BuildConfig.APPLICATION_ID);
+            int resId = resources.getIdentifier("ic_watch_outline", "drawable", BuildConfig.APPLICATION_ID);
+            if (resId != 0) icon = resources.getDrawable(resId, null);
+            Object bandIcon = Reflect.get(view, "mBandIcon");
+            if (bandIcon instanceof ImageView iv) {
+                if (icon != null) iv.setImageDrawable(icon);
+                else iv.setImageDrawable(null);
+            }
+            for (String field : new String[]{"mTopFaceIcon", "mBottomFaceIcon"}) {
+                Object face = Reflect.get(view, field);
+                if (face instanceof View v) v.setVisibility(View.GONE);
+            }
+            return true;
+        } catch (Exception e) {
+            Log.d(TAG, "Unable to update fake wearable icon", e);
+            return false;
+        }
+    }
+
     private static String batteryStatusText(Context app, Object detail) {
         try {
             Object battery = Reflect.invoke(detail, "getBattery", new Class<?>[0]);
             if (battery == null) return null;
             Object value = Reflect.invoke(battery, "getBattery", new Class<?>[0]);
-            if (!(value instanceof Integer level) || level < 0 || level > 100) return null;
-            try {
-                int resId = app.getResources().getIdentifier(
-                    "eco_device_electric_value_percent", "string", Config.XIAOMI_HEALTH);
-                if (resId != 0) return app.getResources().getString(resId, level);
-            } catch (RuntimeException ignored) { }
-            return level + "%";
+            if (!(value instanceof Integer level)) return null;
+            return batteryStatusText(app, level);
         } catch (ReflectiveOperationException ignored) {
             return null;
         }
+    }
+
+    private static String batteryStatusText(Context app, int level) {
+        if (level < 0 || level > 100) return "";
+        try {
+            int resId = app.getResources().getIdentifier(
+                "eco_device_electric_value_percent", "string", Config.XIAOMI_HEALTH);
+            if (resId != 0) return app.getResources().getString(resId, level);
+        } catch (RuntimeException ignored) { }
+        return level + "%";
     }
 
     private static Object buildDeviceDetail(Class<?> detailClass, Class<?> batteryClass, WatchDeviceState state)
