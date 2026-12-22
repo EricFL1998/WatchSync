@@ -265,14 +265,23 @@ final class XiaomiHealthDeviceList {
 
     private static void applyFakeStatus(Object view, Context app, WatchDeviceState state) {
         try {
+            String connected = app.getResources().getString(app.getResources().getIdentifier(
+                "device_tab_connect_success", "string", Config.XIAOMI_HEALTH));
+            String batteryText = batteryStatusText(app, state.battery());
+            Reflect.field(view.getClass(), "mConnectText").set(view, connected);
+            Reflect.field(view.getClass(), "mPowerModeText").set(view, "");
+            Reflect.field(view.getClass(), "mBatteryValue").set(view, batteryText);
             var status = Reflect.get(view, "mTvStatus");
-            var battery = Reflect.get(view, "mTvBatteryStatus");
-            var button = Reflect.get(view, "mTvSynchronized");
             if (status instanceof TextView tv) {
                 tv.setVisibility(View.VISIBLE);
-                tv.setText(batteryStatusText(app, state.battery()));
+                tv.setText(connected);
             }
-            if (battery instanceof TextView tv) tv.setText("");
+            var battery = Reflect.get(view, "mTvBatteryStatus");
+            if (battery instanceof TextView tv) {
+                tv.setVisibility(View.VISIBLE);
+                tv.setText(batteryText);
+            }
+            var button = Reflect.get(view, "mTvSynchronized");
             if (button instanceof View v) v.setVisibility(View.GONE);
         } catch (ReflectiveOperationException e) {
             Log.d(TAG, "Unable to update fake wearable status", e);
