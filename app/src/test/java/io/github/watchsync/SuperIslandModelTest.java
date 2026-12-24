@@ -135,6 +135,23 @@ public class SuperIslandModelTest {
         assertFalse(SuperIslandModel.isCancelled(json));
     }
 
+    @Test public void islandDismissFlagAndTimeoutLifecycle() {
+        String timeoutJson = "{\"param_v2\":{\"business\":\"hyper_island_dispatch\",\"isShowNotification\":false,"
+            + "\"param_island\":{\"islandProperty\":1,\"islandTimeout\":5}},\"isShowNotification\":true}";
+        assertFalse(SuperIslandModel.isIslandDismissed(timeoutJson));
+        assertEquals(5000L, SuperIslandModel.islandTimeoutMs(timeoutJson));
+        assertFalse(SuperIslandModel.isIslandTimedOut(timeoutJson, NOW - 4_999L, NOW));
+        assertTrue(SuperIslandModel.isIslandTimedOut(timeoutJson, NOW - 5_000L, NOW));
+        assertTrue(SuperIslandModel.isIslandTimedOut(timeoutJson, NOW - 60_000L, NOW));
+
+        String dismissJson = "{\"param_v2\":{\"param_island\":{\"dismissIsland\":true}}}";
+        assertTrue(SuperIslandModel.isIslandDismissed(dismissJson));
+
+        String noTimeout = "{\"param_v2\":{\"baseInfo\":{\"title\":\"外卖\"}}}";
+        assertEquals(0L, SuperIslandModel.islandTimeoutMs(noTimeout));
+        assertFalse(SuperIslandModel.isIslandTimedOut(noTimeout, NOW - 7200_000L, NOW));
+    }
+
     @Test public void navigationBigIslandProgressTextInfoAndLeftTextAreParsedWithoutBaseInfo() {
         String json = "{\"param_v2\":{\"protocol\":3,\"business\":\"subway_navi\",\"updatable\":true,"
             + "\"param_island\":{\"bigIslandArea\":{"
@@ -172,6 +189,36 @@ public class SuperIslandModelTest {
         assertEquals(true, map.get("is_chronometer_count_down"));
         assertEquals(target, map.get("when"));
         assertFalse(map.containsKey("short_critical_text"));
+    }
+
+    @Test public void realXiaomiClockTimerKeepsRichFieldsAndLocalChronometer() {
+        long target = NOW + 45_000L;
+        String json = "{\"protocol\":1,\"scene\":\"timer\",\"ticker\":\"倒计时\",\"content\":\"倒计时进行中\","
+            + "\"param_v2\":{\"protocol\":1,\"updatable\":true,\"aodTitle\":\"倒计时中\","
+            + "\"highlightInfo\":{\"timerInfo\":{\"timerType\":-1,\"timerWhen\":" + target
+            + ",\"timerSystemCurrent\":" + NOW + ",\"timerTotal\":600000},\"subContent\":\"倒计时\"},"
+            + "\"actions\":[{\"type\":1,\"progressInfo\":{\"progress\":100,\"isAutoProgress\":true},\"action\":\"a1\"},"
+            + "{\"action\":\"a2\"}]}}";
+        SuperIslandModel.Content c = SuperIslandModel.parse(json, "倒计时",
+            "12:05 倒计时将会结束", "倒计时进行中", null, NOW, false, true, true, NOW);
+        assertEquals("12:05 倒计时将会结束", c.title);
+        assertEquals("倒计时", c.capsule);
+        assertEquals(Integer.valueOf(100), c.progress);
+
+        Map<String, Object> map = SuperIslandModel.dataMap(c, "时钟", "status", 0x4000A, 1L, NOW, NOW);
+        assertEquals(10, map.get("notification_style"));
+        assertEquals("倒计时", map.get("short_critical_text"));
+        assertEquals("12:05 倒计时将会结束", map.get("title_raw"));
+
+        long longTarget = NOW + 595_000L;
+        String json10m = json.replace(String.valueOf(target), String.valueOf(longTarget));
+        SuperIslandModel.Content c10 = SuperIslandModel.parse(json10m, "倒计时",
+            "12:05 倒计时将会结束", "倒计时进行中", null, NOW, false, true, true, NOW);
+        Map<String, Object> m10 = SuperIslandModel.dataMap(c10, "时钟", "status", 0x4000A, 1L, NOW, NOW);
+        assertEquals(true, m10.get("show_chronometer"));
+        assertFalse(m10.containsKey("short_critical_text"));
+        assertEquals("12:05 倒计时将会结束", m10.get("title_raw"));
+        assertEquals(10, m10.get("notification_style"));
     }
 
     @Test public void timerCountdownFromIslandSameWidthDigitWorks() {

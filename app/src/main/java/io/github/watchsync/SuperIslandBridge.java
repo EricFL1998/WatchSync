@@ -27,6 +27,7 @@ final class SuperIslandBridge {
     static final ThreadLocal<Boolean> INTERNAL_QUERY = new ThreadLocal<>();
     private static final String TAG = "WatchSync";
     private static final int FLAGS = 0x40000 | Notification.FLAG_ONGOING_EVENT | Notification.FLAG_ONLY_ALERT_ONCE;
+    static final String ISLAND_DISMISS_ACTION = "io.github.ericfl1998.watchsync.ISLAND_DISMISSED";
 
     private static final class Work {
         final String key;
@@ -36,10 +37,12 @@ final class SuperIslandBridge {
         final int id;
         final String category;
         final SuperIslandModel.Content content;
+        final long islandTimeoutMs;
+        final long postTimeMs;
         int retries;
 
         Work(String key, String pkg, String labelPkg, String iconPkg, int id, String category,
-                SuperIslandModel.Content content) {
+                SuperIslandModel.Content content, long islandTimeoutMs, long postTimeMs) {
             this.key = key;
             this.pkg = pkg;
             this.labelPkg = labelPkg;
@@ -47,6 +50,8 @@ final class SuperIslandBridge {
             this.id = id;
             this.category = category;
             this.content = content;
+            this.islandTimeoutMs = islandTimeoutMs;
+            this.postTimeMs = postTimeMs;
         }
     }
 
@@ -55,6 +60,9 @@ final class SuperIslandBridge {
     private final SharedPreferences prefs;
     private final SharedPreferences ledger;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+    private final java.util.Set<String> suppressedIslandKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, Integer> deleteRetries = new java.util.concurrent.ConcurrentHashMap<>();
+    private android.content.BroadcastReceiver islandDismissReceiver;
     private final WearWire wire;
     private final Map<String, String> fingerprints = new HashMap<>();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener;
@@ -81,6 +89,17 @@ final class SuperIslandBridge {
 
     void install() {
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
+        try {
+            islandDismissReceiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context context, android.content.Intent intent) {
+                    handleIslandDismissBroadcast(intent);
+                }
+            };
+            app.registerReceiver(islandDismissReceiver, new android.content.IntentFilter(ISLAND_DISMISS_ACTION),
+                Context.RECEIVER_EXPORTED);
+        } catch (Throwable t) {
+            Log.w(TAG, "Super Island dismiss receiver failed", t);
+        }
         if (enabled()) schedule(() -> {
             syncActive();
             NotificationListenerService current = listener;
@@ -90,6 +109,7 @@ final class SuperIslandBridge {
         executor.scheduleWithFixedDelay(() -> {
             try {
                 if (enabled()) syncActive();
+                else clearAll();
             } catch (Throwable t) {
                 Log.w(TAG, "Super Island periodic sync failed", t);
             }
@@ -119,6 +139,7 @@ final class SuperIslandBridge {
 
     void onPosted(NotificationListenerService source, StatusBarNotification sbn) {
         if (sbn == null) return;
+        suppressedIslandKeys.remove(sbn.getKey());
         if (source != null && listener != source) listener = source;
         Work work = eligibleWork(sbn);
         String token = tokenFor(sbn.getKey(), sbn.getPackageName());
@@ -159,6 +180,47 @@ final class SuperIslandBridge {
         return Config.enabled(prefs, Config.SUPER_ISLAND, false);
     }
 
+    private void handleIslandDismissBroadcast(android.content.Intent intent) {
+        if (intent == null || !ISLAND_DISMISS_ACTION.equals(intent.getAction())) return;
+        if (!intent.getBooleanExtra("ws_internal", false)) return;
+        String key = intent.getStringExtra("sbnKey");
+        if (key == null || key.isEmpty()) return;
+        schedule(() -> {
+            try {
+                suppressedIslandKeys.add(key);
+                String pkg = null;
+                NotificationListenerService current = listener;
+                if (current != null) {
+                    INTERNAL_QUERY.set(Boolean.TRUE);
+                    try {
+                        StatusBarNotification[] active = current.getActiveNotifications();
+                        if (active != null) {
+                            for (StatusBarNotification item : active) {
+                                if (item != null && key.equals(item.getKey())) {
+                                    pkg = item.getPackageName();
+                                    break;
+                                }
+                            }
+                        }
+                    } finally {
+                        INTERNAL_QUERY.remove();
+                    }
+                }
+                if (pkg == null) {
+                    String[] parts = key.split("\\|");
+                    if (parts.length > 1 && !parts[1].isEmpty()) pkg = parts[1];
+                }
+                if (pkg != null) {
+                    removeNow(key, pkg);
+                    Log.i(TAG, "Super Island island-only dismiss removed: " + pkg);
+                }
+                syncActive();
+            } catch (Throwable t) {
+                Log.w(TAG, "Super Island dismiss handle failed", t);
+            }
+        }, 0L);
+    }
+
     private boolean isBridgeable(StatusBarNotification sbn) {
         Notification notification = sbn.getNotification();
         if (notification == null) return false;
@@ -176,6 +238,9 @@ final class SuperIslandBridge {
         return SuperIslandModel.shouldBridge(true, isFocus, hasRv, param,
             notification.category, groupSummary, sbn.getPackageName())
             && !SuperIslandModel.isCancelled(param)
+            && !SuperIslandModel.isIslandDismissed(param)
+            && !SuperIslandModel.isIslandTimedOut(param, sbn.getPostTime(), System.currentTimeMillis())
+            && !suppressedIslandKeys.contains(sbn.getKey())
             && !app.getPackageName().equals(sbn.getPackageName());
     }
 
@@ -208,7 +273,7 @@ final class SuperIslandBridge {
         String category = notification.category;
         if (category == null || category.isEmpty()) category = "status";
         return new Work(sbn.getKey(), sbn.getPackageName(), labelPkg, labelPkg,
-            sbn.getId(), category, content);
+            sbn.getId(), category, content, SuperIslandModel.islandTimeoutMs(param), sbn.getPostTime());
     }
 
     private static String charText(CharSequence value) {
@@ -249,10 +314,12 @@ final class SuperIslandBridge {
             }
             for (String token : staleTokens) {
                 String path = ledger.getString("path:" + token, null);
-                if (path != null) deletePath(path);
+                if (path != null && !deletePath(path)) continue;
                 clearLedger(token);
                 fingerprints.remove(token);
+                deleteRetries.remove(token);
             }
+            reapOrphanPaths();
         } catch (Throwable t) {
             Log.w(TAG, "Super Island active notification sync failed", t);
         }
@@ -306,6 +373,16 @@ final class SuperIslandBridge {
                 .apply();
             fingerprints.put(token, fp);
             Log.i(TAG, "Super Island live update sent: " + work.pkg + " path=" + path);
+            if (work.islandTimeoutMs > 0) {
+                long delay = Math.max(500L, work.postTimeMs + work.islandTimeoutMs - System.currentTimeMillis() + 300L);
+                executor.schedule(() -> {
+                    try {
+                        if (enabled()) syncActive();
+                    } catch (Throwable t) {
+                        Log.w(TAG, "Super Island timeout sync failed", t);
+                    }
+                }, delay, TimeUnit.MILLISECONDS);
+            }
         } catch (Throwable t) {
             retry(work, 3_000L, "put failed: " + t);
         }
@@ -321,38 +398,74 @@ final class SuperIslandBridge {
     }
 
     private void removeNow(String key, String pkg) {
+        removeNow(key, pkg, 0);
+    }
+
+    private void removeNow(String key, String pkg, int attempt) {
         String token = tokenFor(key, pkg);
         String path = ledger.getString("path:" + token, null);
-        if (path != null) {
-            deletePath(path);
+        if (path == null) {
+            deleteRetries.remove(token);
+            return;
+        }
+        if (deletePath(path)) {
             clearLedger(token);
             fingerprints.remove(token);
+            deleteRetries.remove(token);
             Log.i(TAG, "Super Island live update removed: " + pkg);
+        } else if (attempt < 8) {
+            int next = attempt + 1;
+            deleteRetries.put(token, next);
+            executor.schedule(() -> removeNow(key, pkg, next), 3_000L, TimeUnit.MILLISECONDS);
         }
     }
 
     private void clearAll() {
-        List<String> paths = new ArrayList<>();
         for (Map.Entry<String, ?> entry : ledger.getAll().entrySet()) {
-            if (entry.getKey().startsWith("path:") && entry.getValue() instanceof String path) {
-                paths.add(path);
+            String k = entry.getKey();
+            if (k.startsWith("path:") && entry.getValue() instanceof String path) {
+                String token = k.substring(5);
+                if (deletePath(path)) {
+                    clearLedger(token);
+                    fingerprints.remove(token);
+                }
             }
         }
-        for (String path : paths) deletePath(path);
-        ledger.edit().clear().apply();
-        fingerprints.clear();
-        if (!paths.isEmpty()) Log.i(TAG, "Super Island cleared live updates: " + paths.size());
+        if (ledger.getAll().isEmpty()) ledger.edit().clear().apply();
     }
 
-    private void deletePath(String path) {
+    private void reapOrphanPaths() throws Exception {
+        if (!wire.ready()) return;
+        bindWire();
+        String nodeId = localNodeId();
+        if (nodeId == null) return;
+        java.util.Set<String> keepPaths = new HashSet<>();
+        for (Map.Entry<String, ?> entry : ledger.getAll().entrySet()) {
+            if (entry.getKey().startsWith("path:") && entry.getValue() instanceof String p) keepPaths.add(p);
+        }
+        Uri prefix = new Uri.Builder().scheme("wear").authority(nodeId).path("/live_update/stream_item").build();
+        List<String> remotePaths = wire.listPaths(prefix);
+        if (remotePaths == null) return;
+        int reaped = 0;
+        for (String remote : remotePaths) {
+            if (remote != null && remote.contains(":ws:") && !keepPaths.contains(remote)) {
+                if (deletePath(remote)) reaped++;
+            }
+        }
+        if (reaped > 0) Log.i(TAG, "Super Island reaped orphan live updates: " + reaped);
+    }
+
+    private boolean deletePath(String path) {
         try {
             String[] parts = path.split(":", 6);
             String authority = parts.length >= 2 ? parts[1] : null;
-            if (authority == null || authority.isEmpty()) return;
+            if (authority == null || authority.isEmpty()) return false;
+            bindWire();
             Uri uri = new Uri.Builder().scheme("wear").authority(authority).path(path).build();
-            wire.delete(uri);
+            return wire.deleteChecked(uri);
         } catch (Throwable t) {
             Log.w(TAG, "Super Island live update delete failed: " + path, t);
+            return false;
         }
     }
 
@@ -366,10 +479,8 @@ final class SuperIslandBridge {
     }
 
     private void bindWire() {
-        if (!wireBound) {
-            wire.bind(app);
-            wireBound = true;
-        }
+        wire.bind(app);
+        wireBound = wire.bound();
     }
 
     private String localNodeId() {

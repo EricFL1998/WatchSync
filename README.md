@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.10.1**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.10.2**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -36,7 +36,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 | 手表事件回写 | 控制兼容的手表事件能否写回手机。旧协议中的重复事件保持只读。 |
 | 镜像日历提醒 | 控制 Galaxy Wearable 是否转发日历通知，可与原生日历同步同时启用。 |
 | 短信、笔记与待办通知 | 使用三星现有通知桥接。请在 Galaxy Wearable 的通知设置中选择来源应用。启用原生短信或待办同步时，仍可保留镜像提醒。 |
-| 超级岛转实时通知 | 在「同步 → 通知 → 超级岛转实时通知」开启，需同时开启「通知」类别总开关，LSPosed 作用域只需勾选 Galaxy Watch 插件。将小米焦点/超级岛通知（解析 `miui.focus.param` / `param.custom` 的 `baseInfo`、`param_island` 图文与进度文本、`highlightInfo` 等标题、进度与计时字段，以及 `cancel` 结束信号）直接写成手表桥接 Live Update，绕过三星插件对 `0x40000` 通知的过滤，并抑制同条通知的普通镜像以免重复；排除来电、媒体与分组摘要。HyperOS 的 Greeze 冻结器会冻结后台插件进程导致卡片延迟，只要给 Watch Sync 授予 Root 并开启本开关，模块会在打开应用或切换开关时自动把手表插件写入省电「无限制」与免冻结列表（无需手动点「一键配置配对应用」，手动点一次也可以立即生效）。要求手表为 One UI Watch 9 或更新且支持 bridged Live Updates。卡片默认即可进入实时窗，无需在手表端手动开启实时窗权限；默认「仅图标」样式显示原应用图标，如需胶囊文字可在手表「实时窗风格」中手动将「三星生活助手」改为「带文本的图标」（一次性手动设置即可）。为避免三星实时窗设置页对未安装在手表上的手机包名抛出 `NameNotFoundException` 导致 SystemUI 崩溃，桥接卡片在手表端统一挂在系统自带的「三星生活助手」（`com.samsung.android.app.sreminder`）宿主条目下（图标与文字仍为原手机应用的），因此不会在实时窗应用列表中为每个手机应用单独生成开关项。 |
+| 超级岛转实时通知 | 在「同步 → 通知 → 超级岛转实时通知」开启，需同时开启「通知」类别总开关，LSPosed 作用域勾选 Galaxy Watch 插件；建议同时勾选「系统界面」(`com.android.systemui`)，以便在手机端手动滑掉/关闭超级岛但保留底层通知时也能同步移除手表卡片（未勾选时岛超时与 `dismissIsland` 标记仍会生效）。将小米焦点/超级岛通知（解析 `miui.focus.param` / `param.custom` 的 `baseInfo`、`param_island` 图文与进度文本、`highlightInfo` 等标题、进度与计时字段，以及 `cancel` 结束信号）直接写成手表桥接 Live Update，绕过三星插件对 `0x40000` 通知的过滤，并抑制同条通知的普通镜像以免重复；排除来电、媒体与分组摘要。HyperOS 的 Greeze 冻结器会冻结后台插件进程导致卡片延迟，只要给 Watch Sync 授予 Root 并开启本开关，模块会在打开应用或切换开关时自动把手表插件写入省电「无限制」与免冻结列表（无需手动点「一键配置配对应用」，手动点一次也可以立即生效）。要求手表为 One UI Watch 9 或更新且支持 bridged Live Updates。卡片默认即可进入实时窗，无需在手表端手动开启实时窗权限；默认「仅图标」样式显示原应用图标，如需胶囊文字可在手表「实时窗风格」中手动将「三星生活助手」改为「带文本的图标」（一次性手动设置即可）。为避免三星实时窗设置页对未安装在手表上的手机包名抛出 `NameNotFoundException` 导致 SystemUI 崩溃，桥接卡片在手表端统一挂在系统自带的「三星生活助手」（`com.samsung.android.app.sreminder`）宿主条目下（图标与文字仍为原手机应用的），因此不会在实时窗应用列表中为每个手机应用单独生成开关项。 |
 | 待办（实验） | 将小米笔记的简单待办及提醒时间同步到手表原生提醒应用。 |
 | 允许手表修改待办 | 独立选择是否允许从手表创建、编辑、完成和删除关联的简单待办。 |
 | 导入手表录音 | 三星插件完成原生传输后，将录音添加到小米录音机。 |
@@ -154,7 +154,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 
 ## HyperModes 第三方操作 SDK
 
-Watch Sync 0.10.1 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 HyperModes 5.0 后，可在 HyperModes 的「模式 → 更多设置 → 应用操作」或「自动化 → 添加操作 → 第三方应用」中发现「手表同步」，授权后控制 Galaxy Watch：
+Watch Sync 0.10.2 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 HyperModes 5.0 后，可在 HyperModes 的「模式 → 更多设置 → 应用操作」或「自动化 → 添加操作 → 第三方应用」中发现「手表同步」，授权后控制 Galaxy Watch：
 
 - 息屏显示
 - 抬腕亮屏
@@ -173,7 +173,7 @@ Watch Sync 0.10.1 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 Hy
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.10.1 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.10.2 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
 
 - [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

@@ -35,6 +35,9 @@ public final class WatchModule extends XposedModule {
         ClassLoader loader = param.getClassLoader();
         if (Config.SYSTEM_UI.equals(pkg)) {
             ExtendUnlockHook.install(this, loader, processName);
+            if (pkg.equals(processName)) {
+                installFeature("Super Island dismiss sync", () -> installSuperIslandDismissHooks(loader));
+            }
             return;
         }
         SharedPreferences prefs;
@@ -490,6 +493,154 @@ public final class WatchModule extends XposedModule {
                     return result;
                 });
         });
+    }
+
+
+    private void installSuperIslandDismissHooks(ClassLoader loader) throws Exception {
+        final SharedPreferences prefs;
+        try {
+            prefs = getRemotePreferences(Config.PREFS);
+        } catch (Throwable t) {
+            Log.w(TAG, "Super Island dismiss sync prefs unavailable");
+            return;
+        }
+        Class<?> controllerCls = Reflect.type(loader,
+            "com.android.systemui.statusbar.notification.DynamicIslandPluginController");
+        Method contentGetter = null;
+        for (Method m : controllerCls.getDeclaredMethods()) {
+            if (m.getParameterCount() == 0 && m.getReturnType().getSimpleName().equals("DynamicIslandContent")) {
+                contentGetter = m;
+                break;
+            }
+        }
+        if (contentGetter == null) {
+            Log.w(TAG, "Super Island content getter not found");
+            return;
+        }
+        contentGetter.setAccessible(true);
+        final Method getter = contentGetter;
+        final java.util.concurrent.atomic.AtomicBoolean attached =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicReference<Object> lastController =
+            new java.util.concurrent.atomic.AtomicReference<>();
+        final Context appContext = appContextViaActivityThread();
+
+        for (Method m : controllerCls.getDeclaredMethods()) {
+            if (!m.getName().equals("start") && !m.getName().equals("onPluginLoaded")) continue;
+            hook(m).intercept(chain -> {
+                Object result = chain.proceed();
+                lastController.set(chain.getThisObject());
+                tryAttachIslandContent(getter, chain.getThisObject(), appContext, prefs, attached);
+                return result;
+            });
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
+            tryAttachIslandContent(getter, lastController.get(), appContext, prefs, attached), 4_000L);
+    }
+
+    private static Context appContextViaActivityThread() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication").invoke(null);
+            return app instanceof Context c ? c : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void tryAttachIslandContent(Method contentGetter, Object controllerInstance,
+            Context context, SharedPreferences prefs,
+            java.util.concurrent.atomic.AtomicBoolean attached) {
+        if (controllerInstance == null || attached.get()) return;
+        Object content;
+        try {
+            content = contentGetter.invoke(controllerInstance);
+        } catch (Throwable t) {
+            return;
+        }
+        if (content == null || !attached.compareAndSet(false, true)) return;
+        Context ctx = context != null ? context : appContextViaActivityThread();
+        java.util.Set<String> hooked = new java.util.HashSet<>();
+        int[] count = new int[1];
+        hookIslandRemoveMethods(content, ctx, prefs, hooked, count, true);
+        // Also hook the real window controller behind the proxy so internal removals fire too.
+        for (Class<?> c = content.getClass(); c != null; c = c.getSuperclass()) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (f.getType() == Object.class || java.lang.reflect.Modifier.isFinal(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(content);
+                    if (v != null && v != content) hookIslandRemoveMethods(v, ctx, prefs, hooked, count, false);
+                } catch (Throwable ignored) { }
+            }
+        }
+        Log.i(TAG, "Super Island dismiss hooks attached methods=" + count[0]);
+    }
+
+    private void hookIslandRemoveMethods(Object target, Context ctx, SharedPreferences prefs,
+            java.util.Set<String> hooked, int[] count, boolean includeHandle) {
+        if (target == null) return;
+        for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                String sig = m.getName() + java.util.Arrays.toString(m.getParameterTypes()) + "@" + c.getName();
+                if (hooked.contains(sig)) continue;
+                boolean isRemove = m.getName().equals("removeDynamicIslandView")
+                    && m.getParameterCount() >= 1 && m.getParameterTypes()[0] == String.class;
+                boolean isHandle = includeHandle && m.getName().equals("handleDynamicIsland")
+                    && m.getParameterCount() == 1
+                    && m.getParameterTypes()[0] == android.os.Bundle.class;
+                if (!isRemove && !isHandle) continue;
+                try {
+                    m.setAccessible(true);
+                    hooked.add(sig);
+                    count[0]++;
+                    if (isRemove) {
+                        hook(m).intercept(chain -> {
+                            Object r = chain.proceed();
+                            try {
+                                notifyIslandDismissed(ctx, prefs, (String) chain.getArg(0));
+                            } catch (Throwable ignored) { }
+                            return r;
+                        });
+                    } else {
+                        hook(m).intercept(chain -> {
+                            Object r = chain.proceed();
+                            try {
+                                android.os.Bundle b = (android.os.Bundle) chain.getArg(0);
+                                if (b != null && "action_remove_island".equals(b.getString("action_key"))) {
+                                    notifyIslandDismissed(ctx, prefs, b.getString("extra_island_deleted_key"));
+                                }
+                            } catch (Throwable ignored) { }
+                            return r;
+                        });
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "Super Island content hook failed: " + m.getName(), t);
+                }
+            }
+        }
+    }
+
+    private final java.util.Map<String, Long> islandDismissSentAt = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void notifyIslandDismissed(Context ctx, SharedPreferences prefs, String key) {
+        if (ctx == null || key == null || key.isEmpty()) return;
+        if (!Config.enabled(prefs, Config.SUPER_ISLAND, false)) return;
+        long now = System.currentTimeMillis();
+        Long last = islandDismissSentAt.put(key, now);
+        if (last != null && now - last < 800L) return;
+        java.util.List<String> managers = WatchPlugins.installedManagers(ctx);
+        for (String pkg : managers) {
+            Intent intent = new Intent(SuperIslandBridge.ISLAND_DISMISS_ACTION)
+                .setPackage(pkg)
+                .putExtra("ws_internal", true)
+                .putExtra("sbnKey", key)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+            try {
+                ctx.sendBroadcast(intent);
+            } catch (Throwable ignored) { }
+        }
     }
 
     private void installNotificationHooks(Context app, ClassLoader loader, SharedPreferences prefs) {

@@ -68,6 +68,37 @@ final class SuperIslandModel {
         return v3 != null && v3.optBoolean("cancel", false);
     }
 
+    static boolean isIslandDismissed(String paramJson) {
+        JSONObject root = parseObject(paramJson);
+        if (root == null) return false;
+        JSONObject island = paramIslandOf(root);
+        return island != null && island.optBoolean("dismissIsland", false);
+    }
+
+    static long islandTimeoutMs(String paramJson) {
+        JSONObject root = parseObject(paramJson);
+        if (root == null) return 0L;
+        JSONObject island = paramIslandOf(root);
+        if (island == null) return 0L;
+        Double seconds = number(island.opt("islandTimeout"));
+        if (seconds == null || seconds <= 0) return 0L;
+        return Math.max(100L, Math.round(seconds * 1000.0d));
+    }
+
+    static boolean isIslandTimedOut(String paramJson, long postTimeMillis, long nowMillis) {
+        long timeoutMs = islandTimeoutMs(paramJson);
+        return timeoutMs > 0L && postTimeMillis > 0L
+            && nowMillis - postTimeMillis >= timeoutMs;
+    }
+
+    private static JSONObject paramIslandOf(JSONObject root) {
+        JSONObject v2 = root.optJSONObject("param_v2") != null ? root.optJSONObject("param_v2") : root;
+        JSONObject primary = v2.optJSONObject("param_v3") != null ? v2.optJSONObject("param_v3") : v2;
+        JSONObject island = primary != null ? primary.optJSONObject("param_island") : null;
+        if (island == null) island = root.optJSONObject("param_island");
+        return island;
+    }
+
     static String path(String nodeId, String packageName, int id, String token) {
         if (nodeId == null || nodeId.isEmpty() || nodeId.indexOf(':') >= 0) {
             throw new IllegalArgumentException("Invalid node id");
@@ -179,6 +210,7 @@ final class SuperIslandModel {
             capsule = firstText(
                 shortCriticalExtra,
                 tickerParam != null && tickerParam.length() <= MAX_TICKER_CAPSULE_LEN ? tickerParam : null,
+                cleanTicker(tickerExtra),
                 scalarText(sameWidth != null ? sameWidth.opt("digit") : null),
                 scalarText(fixedWidth != null ? fixedWidth.opt("digit") : null),
                 str(ptText, "title"),

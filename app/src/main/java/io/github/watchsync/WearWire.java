@@ -162,11 +162,12 @@ final class WearWire {
     }
 
     void bind(Context context) {
-        if (bound || !ready()) return;
+        if (!ready()) return;
+        if (bound && dataClient != null && deleteData != null && nodeClient != null) return;
         bound = true;
         classifyClients(context);
         if (dataClient != null) resolveDataClient(dataClient);
-        if (nodeClient != null) resolveNodeClient(nodeClient);
+        if (nodeClient != null && nodeMethods.isEmpty()) resolveNodeClient(nodeClient);
         if (capabilityClient != null) {
             for (Method method : allMethods(capabilityClient.getClass())) {
                 Class<?>[] p = method.getParameterTypes();
@@ -238,6 +239,57 @@ final class WearWire {
     Object delete(Uri uri) throws Exception {
         return deleteData == null || dataClient == null ? null
             : await(deleteData.invoke(dataClient, uri));
+    }
+
+    boolean deleteChecked(Uri uri) throws Exception {
+        if (dataClient == null || deleteData == null) return false;
+        await(deleteData.invoke(dataClient, uri));
+        return true;
+    }
+
+    List<String> listPaths(Uri prefixUri) throws Exception {
+        if (dataClient == null) return null;
+        Method getItems = null;
+        for (Method m : allMethods(dataClient.getClass())) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 2 && p[0] == Uri.class && p[1] == int.class
+                    && m.getReturnType().getName().startsWith(TASKS)) {
+                getItems = m;
+                break;
+            }
+        }
+        if (getItems == null) return null;
+        Object buffer = await(getItems.invoke(dataClient, prefixUri, 1));
+        List<String> paths = new ArrayList<>();
+        if (buffer == null) return paths;
+        try {
+            Method iter = null;
+            for (Class<?> c = buffer.getClass(); c != null && iter == null; c = c.getSuperclass()) {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (m.getName().equals("iterator") && m.getParameterCount() == 0) {
+                        m.setAccessible(true);
+                        iter = m;
+                        break;
+                    }
+                }
+            }
+            if (iter != null && iter.invoke(buffer) instanceof java.util.Iterator<?> it) {
+                while (it.hasNext()) {
+                    Object item = it.next();
+                    if (item == null) continue;
+                    Method getUri = method(item.getClass(), "getUri");
+                    Object u = getUri != null ? getUri.invoke(item) : null;
+                    if (u instanceof Uri uri && uri.getPath() != null) paths.add(uri.getPath());
+                }
+            }
+        } finally {
+            try {
+                Method release = method(buffer.getClass(), "release");
+                if (release != null) release.invoke(buffer);
+            } catch (Throwable ignored) {
+            }
+        }
+        return paths;
     }
 
     Object connectedNodes() throws Exception {
