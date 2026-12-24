@@ -272,7 +272,7 @@ final class SuperIslandBridge {
                 return;
             }
             String token = tokenFor(work.key, work.pkg);
-            String path = SuperIslandModel.path(nodeId, work.pkg, work.id, token);
+            String path = SuperIslandModel.path(nodeId, SuperIslandModel.HOST_PACKAGE, work.id, token);
             String previousPath = ledger.getString("path:" + token, null);
             String previousFp = ledger.getString("fp:" + token, null);
             String fp = fingerprint(work);
@@ -282,6 +282,8 @@ final class SuperIslandBridge {
             long postTime = Math.max(now, ledger.getLong("time:" + token, 0L) + 1L);
             Map<String, Object> values = SuperIslandModel.dataMap(work.content,
                 appLabel(work.labelPkg), work.category, FLAGS, revision, postTime, now);
+            values.put("group", "ws_island_" + token);
+            values.put("group_key", "ws_island_" + token);
 
             if (fp.equals(previousFp) && path.equals(previousPath)) return;
             if (previousPath != null && !previousPath.equals(path)) deletePath(previousPath);

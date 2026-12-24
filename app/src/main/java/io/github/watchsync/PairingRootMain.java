@@ -1,6 +1,7 @@
 package io.github.watchsync;
 
 import android.content.ComponentName;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -37,7 +38,7 @@ public final class PairingRootMain {
     static final String MARKER = "WATCHSYNC_PAIRING_RESULT ";
     private static final String BIND_NOTIFICATIONS = "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE";
     private static final String POLICY_ACCESS = "android.permission.ACCESS_NOTIFICATION_POLICY";
-    private static final String POWER_USER_TABLE = "content://0@com.miui.powerkeeper.configure/userTable";
+    private static final String POWER_USER_TABLE = "content://com.miui.powerkeeper.configure/userTable";
     private static final List<String> MIUI_BG_PERMISSIONS = List.of(
         "PERM_ID_AUTOSTART",
         "PERM_ID_BACKGROUND_START_ACTIVITY",
@@ -264,26 +265,7 @@ public final class PairingRootMain {
         if (user == 0) command("/system/bin/cmd", "deviceidle", "whitelist", "+" + pkg);
         if (!miui) return false;
         ensureNoRestrictions(pkg);
-        if (user == 0 && WatchPlugins.isManager(pkg)) ensureMilletNoRestrict(pkg);
         return lockInMemory(pkg);
-    }
-
-    private void ensureMilletNoRestrict(String pkg) {
-        try {
-            var resolver = context.getContentResolver();
-            String current = android.provider.Settings.System.getString(resolver, "MILLET_NO_RESTRICT_APP");
-            Set<String> entries = new java.util.LinkedHashSet<>();
-            if (current != null) {
-                for (String part : current.split(",")) {
-                    String trimmed = part.trim();
-                    if (!trimmed.isEmpty()) entries.add(trimmed);
-                }
-            }
-            if (entries.contains(pkg)) return;
-            entries.add(pkg);
-            String merged = String.join(", ", entries);
-            android.provider.Settings.System.putString(resolver, "MILLET_NO_RESTRICT_APP", merged);
-        } catch (Exception ignored) { }
     }
 
     private void applyBackgroundLaunchAccess(String pkg) {
@@ -415,21 +397,22 @@ public final class PairingRootMain {
         if (!hasSignedPowerKeeper()) return;
         Uri uri = Uri.parse(POWER_USER_TABLE);
         var resolver = context.getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put("userId", user);
+        values.put("pkgName", pkg);
+        values.put("bgControl", "noRestrict");
+        values.put("lastConfigured", System.currentTimeMillis());
         try {
-            ContentValues values = new ContentValues();
-            values.put("userId", user);
-            values.put("pkgName", pkg);
-            values.put("bgControl", "noRestrict");
-            values.put("lastConfigured", System.currentTimeMillis());
-            resolver.insert(uri, values);
-        } catch (Exception ignored) { }
-        if (hasNoRestrictions(pkg)) return;
-        try {
-            Bundle args = new Bundle();
-            args.putInt("userId", user);
-            args.putString("pkgName", pkg);
-            args.putString("bgControl", "noRestrict");
-            resolver.call(uri, "userTableupdate", null, args);
+            long rowId = -1L;
+            try (var cursor = resolver.query(uri, new String[]{"_id"},
+                    "userId = ? AND pkgName = ?", new String[]{Integer.toString(user), pkg}, null)) {
+                if (cursor != null && cursor.moveToFirst()) rowId = cursor.getLong(0);
+            }
+            if (rowId >= 0) {
+                resolver.update(ContentUris.withAppendedId(uri, rowId), values, null, null);
+            } else {
+                resolver.insert(uri, values);
+            }
         } catch (Exception ignored) { }
     }
 

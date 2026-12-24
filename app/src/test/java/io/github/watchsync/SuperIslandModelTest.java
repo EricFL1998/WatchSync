@@ -246,6 +246,8 @@ public class SuperIslandModelTest {
         String path = SuperIslandModel.path("node123", "com.example.app", -42, "ws_ab12");
         assertEquals("/live_update/stream_item:node123:com.example.app:-42:ws:ws_ab12", path);
         assertEquals(6, path.split(":", 6).length);
+        assertEquals("/live_update/stream_item:node123:com.samsung.android.app.sreminder:7:ws:t1",
+            SuperIslandModel.path("node123", SuperIslandModel.HOST_PACKAGE, 7, "t1"));
         try {
             SuperIslandModel.path("node:bad", "com.example.app", 1, "ws_1");
             throw new AssertionError("Expected IllegalArgumentException for colon in node id");

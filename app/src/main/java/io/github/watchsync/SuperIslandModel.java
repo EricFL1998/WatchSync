@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class SuperIslandModel {
+    static final String HOST_PACKAGE = "com.samsung.android.app.sreminder";
     private static final String LIVE_UPDATE_PREFIX = "/live_update/stream_item";
     private static final int STYLE_PROGRESS = 10;
     private static final long MIN_WATCH_CHRONOMETER_MS = 90_000L;
