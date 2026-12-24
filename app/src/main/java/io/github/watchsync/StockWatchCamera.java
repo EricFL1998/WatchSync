@@ -300,10 +300,17 @@ final class StockWatchCamera {
     boolean intercept(Object event) throws Exception {
         if (!enabled() || !CameraProbe.PATH.equals(Reflect.invoke(event, "getPath", new Class<?>[0]))) return false;
         byte[] data = (byte[]) Reflect.invoke(event, "getData", new Class<?>[0]);
-        if (data == null || data.length == 0 || data.length > 4_096) return false;
+        if (data == null || data.length == 0 || data.length > 4_096) {
+            DiagnosticLog.camera("drop_packet", "invalid camera payload length="
+                + (data == null ? -1 : data.length));
+            return false;
+        }
         JSONObject packet = new JSONObject(new String(data, StandardCharsets.UTF_8));
         String command = packet.optString("msgId");
-        if (!COMMANDS.contains(command)) return false;
+        if (!COMMANDS.contains(command)) {
+            DiagnosticLog.camera("packet_passthrough", "unhandled camera msgId=" + command);
+            return false;
+        }
         String source = (String) Reflect.invoke(event, "getSourceNodeId", new Class<?>[0]);
         if (source == null || source.isEmpty()) return false;
         long issued = SystemClock.elapsedRealtimeNanos();
@@ -329,8 +336,19 @@ final class StockWatchCamera {
             && nowMs >= endedAtMs && nowMs - endedAtMs <= RECENT_TERMINATE_WINDOW_MS;
     }
 
+    static boolean shouldInterceptDisplayReceiver(boolean nonSamsungHost) {
+        return nonSamsungHost;
+    }
+
+    static boolean shouldResumeWithoutSession(String command, boolean activeSession) {
+        return !activeSession && "notify-camera-controller-app-resumed".equals(command);
+    }
+
     private void receive(String source, String command, String value, long issued) throws Exception {
-        if (!enabled()) return;
+        if (!enabled()) {
+            DiagnosticLog.camera("drop_command", command + " camera category disabled");
+            return;
+        }
         if (source.equals(node) && session != 0) {
             long elapsed = SystemClock.elapsedRealtime() - startedAt;
             switch (command) {
@@ -362,7 +380,12 @@ final class StockWatchCamera {
                 }
                 case "request-current-states" -> { if ("streaming".equals(phase)) publishCurrentState(); return; }
                 case "notify-camera-controller-app-paused" -> { paused = true; return; }
-                case "notify-camera-controller-app-resumed" -> { paused = false; return; }
+                case "notify-camera-controller-app-resumed" -> {
+                    paused = false;
+                    DiagnosticLog.camera("session_resumed", "active session phase=" + phase);
+                    if ("streaming".equals(phase)) publishCurrentState();
+                    return;
+                }
                 case "request-camera-terminate", "notify-camera-controller-app-terminated" -> {
                     stop(false, true);
                     return;
@@ -384,28 +407,46 @@ final class StockWatchCamera {
             requestCameraClose(targetSession);
             return;
         }
-        if (!wear.nodes().contains(source) || !wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY).contains(source)) return;
-        long now = SystemClock.elapsedRealtime();
-        if (!source.equals(offeredBy) || now - offeredAt > 12_000) {
-            offeredBy = source;
-            offeredAt = now;
-            // Keep BT preference across "Reopen" clicks where the watch only sends request-camera-start.
-            btRequested = btCapableNodes.contains(source) || source.equals(lastAdvertisedNode)
-                || source.equals(advertisement.getString("node", null));
-            openRequested = false;
+        boolean connected = wear.nodes().contains(source);
+        boolean capable = connected && wear.capabilityNodes(CameraProbe.WATCH_CAPABILITY).contains(source);
+        if (!connected || !capable) {
+            DiagnosticLog.camera("drop_command", command + " source=" + source
+                + " connected=" + connected + " capable=" + capable);
+            return;
         }
-        switch (command) {
-            case "notify-camera-controller-mirroring-type" -> {
-                btRequested = "bt".equals(new JSONObject(value).optString("mirroringType"));
-                if (btRequested) btCapableNodes.add(source);
+        long now = SystemClock.elapsedRealtime();
+        boolean resumeWithoutSession = shouldResumeWithoutSession(command, session != 0 && source.equals(node));
+        if (resumeWithoutSession) {
+            btRequested = true;
+            openRequested = true;
+            DiagnosticLog.camera("resume_without_session", "resuming preview with no active session");
+        } else {
+            if (!source.equals(offeredBy) || now - offeredAt > 12_000) {
+                offeredBy = source;
+                offeredAt = now;
+                // Keep BT preference across "Reopen" clicks where the watch only sends request-camera-start.
+                btRequested = btCapableNodes.contains(source) || source.equals(lastAdvertisedNode)
+                    || source.equals(advertisement.getString("node", null));
+                openRequested = false;
             }
-            case "notify-camera-controller-app-launched", "request-camera-start" -> openRequested = true;
-            case "request-wfd-on" -> { reportStartUnavailable(source, "failed"); return; }
-            default -> { return; }
+            switch (command) {
+                case "notify-camera-controller-mirroring-type" -> {
+                    String mirroring = new JSONObject(value).optString("mirroringType");
+                    btRequested = "bt".equals(mirroring);
+                    if (btRequested) btCapableNodes.add(source);
+                    DiagnosticLog.camera("mirroring_type", "type=" + mirroring + " openRequested=" + openRequested);
+                }
+                case "notify-camera-controller-app-launched", "request-camera-start" -> openRequested = true;
+                case "request-wfd-on" -> { reportStartUnavailable(source, "failed"); return; }
+                default -> { return; }
+            }
         }
         if (btRequested && openRequested && (session == 0 || !source.equals(node))) {
             openRequested = false;
             start(source, issued);
+        } else {
+            DiagnosticLog.camera("start_deferred", command + " btRequested=" + btRequested
+                + " openRequested=" + openRequested + " session=" + session);
         }
     }
 
@@ -446,17 +487,23 @@ final class StockWatchCamera {
         SyncProvider.call(context, "camera_preview_start", null, request);
         wear.status("camera_preview", "waiting");
         Runnable autoLaunchCamera = () -> safe(() -> {
-            if (session == token && phase.isEmpty()) {
-                Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
-                if (state != null && state.getLong("session") == token && state.getString("phase", "").isEmpty()) {
-                    wear.openXiaomiCamera(issued, token);
-                }
+            if (session != token || !phase.isEmpty()) {
+                DiagnosticLog.camera("auto_launch_deferred", "token=" + token + " phase=" + phase);
+                return;
+            }
+            Bundle state = SyncProvider.call(context, "camera_preview_state", null, null);
+            if (state != null && state.getLong("session") == token && state.getString("phase", "").isEmpty()) {
+                DiagnosticLog.camera("auto_launch", "opening Xiaomi Camera for session " + token);
+                wear.openXiaomiCamera(issued, token);
+            } else {
+                DiagnosticLog.camera("auto_launch_deferred", "provider state not ready for " + token);
             }
         });
         executor.schedule(autoLaunchCamera, 200, TimeUnit.MILLISECONDS);
         executor.schedule(autoLaunchCamera, 1200, TimeUnit.MILLISECONDS);
         executor.schedule(() -> safe(() -> {
             if (session == token && !"streaming".equals(phase)) {
+                DiagnosticLog.camera("start_timeout", "not streaming after 25s, last phase=" + phase);
                 wear.status("camera_preview", "failed");
                 stop(true);
             }

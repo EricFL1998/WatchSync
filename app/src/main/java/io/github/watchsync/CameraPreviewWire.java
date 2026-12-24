@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
@@ -16,11 +17,24 @@ final class CameraPreviewWire {
     static final String BLUETOOTH_PHONE_VERSION = "50101";
     private static final int MAX_CONTROL_PAYLOAD = 4096;
 
+    static final int HEADER_SIZE = 28;
+
     static byte[] frameHeader(byte[] bytes, boolean key, long timestampUs, int sequence) {
+        return headerBuffer(bytes, key, timestampUs, sequence).array();
+    }
+
+    static byte[] framePacket(byte[] bytes, boolean key, long timestampUs, int sequence) {
+        byte[] header = frameHeader(bytes, key, timestampUs, sequence);
+        byte[] packet = Arrays.copyOf(header, header.length + bytes.length);
+        System.arraycopy(bytes, 0, packet, header.length, bytes.length);
+        return packet;
+    }
+
+    private static ByteBuffer headerBuffer(byte[] bytes, boolean key, long timestampUs, int sequence) {
         CRC32 crc = new CRC32();
         crc.update(bytes);
-        return ByteBuffer.allocate(28).putInt(0x56494444).putInt(bytes.length)
-            .putInt(key ? 1 : 0).putLong(timestampUs).putInt(sequence).putInt((int) crc.getValue()).array();
+        return ByteBuffer.allocate(HEADER_SIZE).putInt(0x56494444).putInt(bytes.length)
+            .putInt(key ? 1 : 0).putLong(timestampUs).putInt(sequence).putInt((int) crc.getValue());
     }
 
     static String readControl(DataInputStream input) throws IOException {

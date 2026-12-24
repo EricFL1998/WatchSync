@@ -185,6 +185,8 @@ public final class WatchModule extends XposedModule {
                     superIsland = bridge;
                 });
                 installNotificationHooks(app, loader, prefs);
+                installFeature("plugin notification nag guard", () ->
+                    PluginNotificationGuard.install(this, app, loader));
             }
             return;
         }
@@ -260,6 +262,20 @@ public final class WatchModule extends XposedModule {
         }
     }
 
+    private void installCameraWifiReceiverGuard(ClassLoader loader) throws ReflectiveOperationException {
+        if (!StockWatchCamera.shouldInterceptDisplayReceiver(
+                ShmCompat.isNonSamsungHost(android.os.Build.MANUFACTURER))) return;
+        Class<?> receiver = Reflect.type(loader,
+            "com.samsung.android.companionapps.cameracontroller.receiver.DisplayDeviceListReceiver");
+        var logged = new java.util.concurrent.atomic.AtomicBoolean();
+        hook(Reflect.method(receiver, "onReceive", Context.class, Intent.class)).intercept(chain -> {
+            if (logged.compareAndSet(false, true)) {
+                DiagnosticLog.camera("wifi_receiver_skip", "DisplayDeviceListReceiver.onReceive blocked on non-Samsung");
+            }
+            return null;
+        });
+    }
+
     private void installClock(ClassLoader loader) {
         safely("track Xiaomi Alarm row identity", () -> {
             Class<?> database = Reflect.type(loader, "com.android.deskclock.AlarmDatabaseHelper");
@@ -326,6 +342,10 @@ public final class WatchModule extends XposedModule {
 
     private void installWatch(ClassLoader loader, SharedPreferences prefs, Context app) {
         safely("Xiaomi weather sync", wear.weather::start);
+        installFeature("non-Samsung camera Wi-Fi display guard", () ->
+            installCameraWifiReceiverGuard(loader));
+        installFeature("plugin notification nag guard", () ->
+            PluginNotificationGuard.install(this, app, loader));
         installFeature("watch weather requests", () -> wear.weather.installRequestHook(this, loader));
         installMessages(loader, "com.samsung.android.companionapps.alarm.sync.AlarmSyncService", false);
         installMessages(loader, "com.samsung.android.companionapps.timer.sync.TimerSyncService", true);
@@ -690,6 +710,7 @@ public final class WatchModule extends XposedModule {
                                 && chain.getThisObject() instanceof NotificationListenerService service) {
                             superIsland.onListenerConnected(service);
                         }
+                        PluginNotificationGuard.clearIfAuthorized(app);
                         return result;
                     });
                 }

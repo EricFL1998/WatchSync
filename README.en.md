@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.10.3. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.10.4. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -95,7 +95,7 @@ The adapter uses a scoped Notes process and a caller-checked bridge. Failed read
 3. Unlock the phone and open **Camera Controller** on the watch. Exiting the watch controller closes the phone camera opened for that session. If HyperOS blocks background launch, repair the Galaxy Watch plugin’s background launch permission from the Sync screen, or open Xiaomi Camera yourself and leave it in **Photo** mode.
 4. Look for the live image and take one test photo on the watch. Confirm it appears in Xiaomi Gallery. Lock the phone or leave Camera and verify the preview stops.
 
-The beta reads the active Xiaomi preview surface and sends its centre crop as 640×640 H.264 over the bonded watch’s Bluetooth media channel. A separate control connection handles keepalive, pause, resume, keyframes and teardown. It closes when the camera loses focus, the device locks, the watch exits, or the feature is turned off. Preview data travels directly over Bluetooth. The module uses Xiaomi Camera’s Photo shutter and reports success after its capture callback. Wi-Fi Display, watch zoom and focus controls, video recording controls, and thumbnail transfer remain outside this adapter.
+The beta reads the active Xiaomi preview surface and sends its centre crop as 640×640 H.264 at 30 FPS, 700 kbps CBR, 2-second keyframe intervals, realtime priority, and low-latency mode over the bonded watch’s Bluetooth media channel. PixelCopy sampling runs on a dedicated background thread, and encoded frames are written header-plus-payload in one write from a dedicated RFCOMM writer thread with a 2-frame backpressure cap. A separate control connection handles keepalive, pause, resume, keyframes and teardown. When no session is active, `notify-camera-controller-app-resumed` restarts viewfinder streaming. For watch7plugin 2.2.15 the module reads obfuscated `CapabilityInfo.j()` with generic Set scanning and a camera capability fallback, blocks `DisplayDeviceListReceiver.onReceive` on non-Samsung hosts to avoid `semGetWifiDisplayStatus()` crashes, and clears/suppresses the ID 2102 notification-access nag only while notification access is actually granted. It closes when the camera loses focus, the device locks, the watch exits, or the feature is turned off. Preview data travels directly over Bluetooth. The module uses Xiaomi Camera’s Photo shutter and reports success after its capture callback. Wi-Fi Display, watch zoom and focus controls, video recording controls, and thumbnail transfer remain outside this adapter.
 
 **Open Xiaomi Camera from the watch** and **Xiaomi Camera shutter** process commands when the stock controller is already available. **Watch camera diagnostics** reports what the plugin sees. The Bluetooth beta coordinates launch and shutter through its own switch. Turning it off ends the module’s preview without disabling the watch app. A watch app already disabled by an earlier version may need separate recovery.
 
@@ -120,7 +120,7 @@ Actions run through the SDK `WatchActionService`; the hooked Galaxy Watch plugin
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.10.3 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.10.4 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

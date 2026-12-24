@@ -1292,30 +1292,76 @@ final class WearBridge {
 
     Set<String> capabilityNodes(String name) throws Exception {
         Object capability = wire.capability(1, name);
-        if (capability == null) return Set.of();
-        Object peers = null;
-        for (String accessor : new String[]{"r", "getNodes"}) {
-            try {
-                peers = Reflect.invoke(capability, accessor, NONE);
-                if (peers instanceof Set<?>) break;
-            } catch (ReflectiveOperationException ignored) {
-            }
+        if (capability == null) {
+            Log.i("WatchSync", "capability " + name + " returned null");
+            return capabilityFallback(name);
         }
-        if (!(peers instanceof Set<?> set)) {
+        Set<?> set = readCapabilityNodeSet(capability);
+        if (set == null) {
+            Log.i("WatchSync", "capability " + name + " node set unreadable on " + capability.getClass().getName());
             return capabilityFallback(name);
         }
         Set<String> ids = new HashSet<>();
         for (Object peer : set) {
-            String id = wire.nodeId(peer);
-            if (id != null) ids.add(id);
+            String id = peer instanceof String text ? text : wire.nodeId(peer);
+            if (id != null && !id.isEmpty()) ids.add(id);
         }
         return ids.isEmpty() ? capabilityFallback(name) : ids;
     }
 
-    // The 2.2.15 plugin moved CapabilityInfo's node accessor; when it cannot be read, trust the
-    // connected watch for the alarm and timer capabilities instead of silently dropping alerts.
+    static Set<?> readCapabilityNodeSet(Object capability) {
+        if (capability == null) return null;
+        for (String accessor : new String[]{"j", "r", "getNodes"}) {
+            try {
+                java.lang.reflect.Method method = Reflect.method(capability.getClass(), accessor);
+                Object value = method.invoke(capability);
+                if (value instanceof Set<?> set) return set;
+            } catch (Throwable ignored) {
+            }
+        }
+        Set<?> fallbackSet = null;
+        Set<java.lang.reflect.Method> seen = new HashSet<>();
+        for (Class<?> type = capability.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                if (!seen.add(method) || method.getParameterCount() != 0
+                        || java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                        || !Set.class.isAssignableFrom(method.getReturnType())) continue;
+                try {
+                    method.setAccessible(true);
+                    Object value = method.invoke(capability);
+                    if (value instanceof Set<?> set) {
+                        if (!set.isEmpty()) return set;
+                        if (fallbackSet == null) fallbackSet = set;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        for (Class<?> type = capability.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())
+                        || !Set.class.isAssignableFrom(field.getType())) continue;
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(capability);
+                    if (value instanceof Set<?> set) {
+                        if (!set.isEmpty()) return set;
+                        if (fallbackSet == null) fallbackSet = set;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return fallbackSet;
+    }
+
+    static boolean shouldFallbackCapabilityToConnected(String name) {
+        return ALARM_CAPABILITY.equals(name) || TIMER_CAPABILITY.equals(name)
+            || CameraProbe.WATCH_CAPABILITY.equals(name);
+    }
+
     private Set<String> capabilityFallback(String name) throws Exception {
-        if (!ALARM_CAPABILITY.equals(name) && !TIMER_CAPABILITY.equals(name)) return Set.of();
+        if (!shouldFallbackCapabilityToConnected(name)) return Set.of();
         Set<String> connected = nodes();
         if (!connected.isEmpty()) Log.i("WatchSync", "capability " + name + " unavailable, assuming connected watch");
         return connected;

@@ -30,6 +30,9 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -39,9 +42,14 @@ import java.util.function.Supplier;
 /** Captures only Xiaomi Camera's active preview surface and streams it to one bonded watch. */
 final class BluetoothCameraPreview {
     private static final int SIZE = CameraPreviewWire.SIZE;
-    private static final int FPS = 10;
-    private static final long FRAME_PERIOD = 1000L / FPS;
-    private static final int BIT_RATE = 280_000;
+    static final int FPS = 30;
+    private static final long FRAME_PERIOD_NS = 1_000_000_000L / FPS;
+    private static final long RETRY_PERIOD_MS = 1000L / FPS;
+    static final int BIT_RATE = 700_000;
+    static final int I_FRAME_INTERVAL_SECONDS = 2;
+    static final int PRIORITY_REALTIME = 0;
+    static final int LOW_LATENCY_ENABLED = 1;
+    static final int WRITE_QUEUE_CAPACITY = 2;
     private static final int MAX_PACKET = 512 * 1024;
     static final int CONNECT_ATTEMPTS = 24;
     static final int MAX_SURFACE_MISSES = 20;
@@ -54,21 +62,27 @@ final class BluetoothCameraPreview {
     private final Consumer<String> state;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("Watch7 camera encoder");
+    private final HandlerThread samplerThread = new HandlerThread("Watch7 camera sampler");
+    private final BlockingQueue<byte[]> writeQueue = new ArrayBlockingQueue<>(WRITE_QUEUE_CAPACITY);
     private final AtomicBoolean closed = new AtomicBoolean();
     private final AtomicBoolean keyRequested = new AtomicBoolean();
     private final AtomicBoolean interruptionSeen = new AtomicBoolean();
     private final AtomicInteger readFailures = new AtomicInteger();
+    private final AtomicInteger droppedFrames = new AtomicInteger();
     private final Runnable startupTimeout = () -> finish("failed");
     private volatile BluetoothSocket control;
     private volatile BluetoothSocket media;
     private volatile boolean paused;
     private volatile long firstPts = -1;
+    private volatile OutputStream video;
     private Handler worker;
-    private Bitmap bitmap;
+    private Handler sampler;
+    private Thread writerThread;
+    private volatile Bitmap bitmap;
     private Surface encoderSurface;
     private MediaCodec encoder;
-    private OutputStream video;
     private long lastTimestampUs;
+    private long nextSampleNanos;
     private boolean awaitingKeyFrame = true;
     private int sequence;
     private byte[] parameterSets = new byte[0];
@@ -103,6 +117,10 @@ final class BluetoothCameraPreview {
     void start() {
         thread.start();
         worker = new Handler(thread.getLooper());
+        samplerThread.start();
+        sampler = new Handler(samplerThread.getLooper());
+        writerThread = new Thread(this::writeLoop, "Watch7 camera bt writer");
+        writerThread.start();
         main.postDelayed(startupTimeout, 18_000);
         worker.post(this::prepare);
     }
@@ -126,14 +144,19 @@ final class BluetoothCameraPreview {
     }
 
     private void configureEncoder(boolean preferSoftware) throws IOException {
+        MediaCodec next = createAvcEncoder(preferSoftware);
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, SIZE, SIZE);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
         format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-        format.setInteger(MediaFormat.KEY_PRIORITY, 1);
-        MediaCodec next = createAvcEncoder(preferSoftware);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SECONDS);
+        format.setInteger(MediaFormat.KEY_PRIORITY, PRIORITY_REALTIME);
+        format.setInteger(MediaFormat.KEY_LOW_LATENCY, LOW_LATENCY_ENABLED);
+        format.setFloat(MediaFormat.KEY_OPERATING_RATE, (float) FPS);
+        if (supportsCbr(next)) {
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        }
         Surface nextSurface = null;
         try {
             next.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -148,6 +171,17 @@ final class BluetoothCameraPreview {
             if (nextSurface != null) nextSurface.release();
             try { next.release(); } catch (RuntimeException ignored) { }
             throw e;
+        }
+    }
+
+    private static boolean supportsCbr(MediaCodec codec) {
+        try {
+            MediaCodecInfo.EncoderCapabilities capabilities = codec.getCodecInfo()
+                .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).getEncoderCapabilities();
+            return capabilities != null && capabilities.isBitrateModeSupported(
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -237,8 +271,15 @@ final class BluetoothCameraPreview {
         }
     }
 
-    private void sampleSoon(long delay) {
-        if (!closed.get()) main.postDelayed(this::sample, delay);
+    private void sampleSoon(long delayMs) {
+        Handler target = sampler;
+        if (!closed.get() && target != null) target.postDelayed(this::sample, Math.max(0L, delayMs));
+    }
+
+    private void scheduleNextSample() {
+        long now = System.nanoTime();
+        nextSampleNanos = Math.max(nextSampleNanos, now - FRAME_PERIOD_NS) + FRAME_PERIOD_NS;
+        sampleSoon(Math.max(0L, (nextSampleNanos - now) / 1_000_000L));
     }
 
     private void sample() {
@@ -250,12 +291,12 @@ final class BluetoothCameraPreview {
                     ++surfaceMisses, MAX_SURFACE_MISSES)) {
                 finish("closed");
             } else {
-                sampleSoon(FRAME_PERIOD);
+                sampleSoon(RETRY_PERIOD_MS);
             }
             return;
         }
         if (paused) {
-            sampleSoon(FRAME_PERIOD);
+            sampleSoon(RETRY_PERIOD_MS);
             return;
         }
         Rect frame = new Rect(view.getHolder().getSurfaceFrame());
@@ -266,7 +307,7 @@ final class BluetoothCameraPreview {
                     ++surfaceMisses, MAX_SURFACE_MISSES)) {
                 finish("failed");
             } else {
-                sampleSoon(FRAME_PERIOD);
+                sampleSoon(RETRY_PERIOD_MS);
             }
             return;
         }
@@ -282,7 +323,7 @@ final class BluetoothCameraPreview {
                     failures, MAX_READ_FAILURES)) {
                 fail(e);
             } else {
-                sampleSoon(FRAME_PERIOD);
+                sampleSoon(RETRY_PERIOD_MS);
             }
         }
     }
@@ -307,7 +348,7 @@ final class BluetoothCameraPreview {
                 return;
             } catch (RuntimeException e) {
                 if (!closed.get() && recoverEncoder(e)) {
-                    sampleSoon(FRAME_PERIOD);
+                    scheduleNextSample();
                     return;
                 }
                 fail(e);
@@ -323,7 +364,7 @@ final class BluetoothCameraPreview {
                 return;
             }
         }
-        sampleSoon(FRAME_PERIOD);
+        scheduleNextSample();
     }
 
     private boolean recoverEncoder(RuntimeException cause) {
@@ -383,20 +424,48 @@ final class BluetoothCameraPreview {
                 if (key) data = prependParameterSetsIfNeeded(data, parameterSets);
                 long timestamp = nextFrameTimestampUs(firstPts, info.presentationTimeUs, lastTimestampUs);
                 if (closed.get() || paused) return;
-                video.write(CameraPreviewWire.frameHeader(data, key, timestamp, sequence++));
-                video.write(data);
-                video.flush();
+                enqueuePacket(CameraPreviewWire.framePacket(data, key, timestamp, sequence), key);
+                sequence++;
                 lastTimestampUs = timestamp;
                 awaitingKeyFrame = false;
                 if (firstPts < 0) {
                     firstPts = info.presentationTimeUs;
                     main.removeCallbacks(startupTimeout);
-                    DiagnosticLog.camera("streaming", "first encoded frame sent");
+                    DiagnosticLog.camera("streaming", "first encoded frame queued (30 fps)");
                     signal("streaming");
                 }
             } finally {
                 encoder.releaseOutputBuffer(index, false);
             }
+        }
+    }
+
+    private void enqueuePacket(byte[] packet, boolean key) {
+        if (writeQueue.offer(packet)) return;
+        int dropped = droppedFrames.incrementAndGet();
+        keyRequested.set(true);
+        if (dropped == 1 || dropped % 30 == 0) {
+            DiagnosticLog.camera("bt_backpressure", "writer backlog full, dropped=" + dropped + " key=" + key);
+        }
+    }
+
+    private void writeLoop() {
+        try {
+            while (!closed.get()) {
+                byte[] packet = writeQueue.poll(200, TimeUnit.MILLISECONDS);
+                if (packet == null) continue;
+                OutputStream out = video;
+                if (out == null) continue;
+                try {
+                    out.write(packet);
+                    out.flush();
+                } catch (IOException e) {
+                    fail(e);
+                    return;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -433,9 +502,13 @@ final class BluetoothCameraPreview {
     private void finish(String phase) {
         if (!closed.compareAndSet(false, true)) return;
         main.removeCallbacks(startupTimeout);
+        writeQueue.clear();
         closeSocket(media);
         closeSocket(control);
+        if (writerThread != null) writerThread.interrupt();
+        samplerThread.quitSafely();
         if (worker != null) worker.post(this::releaseEncoder);
+        else releaseEncoder();
         main.post(() -> state.accept(phase));
     }
 
