@@ -52,6 +52,7 @@ final class Config {
     static final String RECORDINGS = "xiaomi_recordings";
     static final String XIAOMI_BUDS = "xiaomi_buds_controller";
     static final String NOTES = "notes";
+    static final String SUPER_ISLAND = "super_island_to_live";
     static final String TODOS = "todos";
     static final String TODO_WRITES = "todo_writes";
     static final String NOTES_APP = "com.miui.notes";
@@ -104,7 +105,7 @@ final class Config {
             case SMS, MSG -> SyncCategory.MESSAGES;
             case EVENTS, EVENT_WRITES, CALENDAR, SHIFTS, SHIFT_ALERTS -> SyncCategory.CALENDAR;
             case SLEEP_SCHEDULE, DND, HYPERMODES_SLEEP, HYPERMODES_CINEMA, HYPERMODES_MODES, HYPERMODES_AUTOMATIONS -> SyncCategory.MODES;
-            case NOTES, TODOS, TODO_WRITES -> SyncCategory.NOTIFICATIONS;
+            case NOTES, SUPER_ISLAND, TODOS, TODO_WRITES -> SyncCategory.NOTIFICATIONS;
             case CAMERA_PREVIEW, CAMERA_OPEN, CAMERA_SHUTTER, CAMERA_PROBE -> SyncCategory.CAMERA;
             case RECORDINGS, WEATHER, XIAOMI_BUDS -> SyncCategory.SYSTEM_APPS;
             default -> null;

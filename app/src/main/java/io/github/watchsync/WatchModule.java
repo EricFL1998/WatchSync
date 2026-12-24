@@ -16,6 +16,7 @@ public final class WatchModule extends XposedModule {
     private String processName;
     private volatile ClockBridge clock;
     private volatile WearBridge wear;
+    private volatile SuperIslandBridge superIsland;
     private boolean xiaomiHealthHooked;
     private boolean cameraHooked;
     private boolean samsungHealthHooked;
@@ -175,6 +176,11 @@ public final class WatchModule extends XposedModule {
         }
         if ((pkg + ":persistent").equals(processName)) {
             if (WatchPlugins.isManager(pkg) && Config.trustedForSync(info, pkg)) {
+                installFeature("Super Island live bridge", () -> {
+                    SuperIslandBridge bridge = new SuperIslandBridge(app, loader, prefs);
+                    bridge.install();
+                    superIsland = bridge;
+                });
                 installNotificationHooks(app, loader, prefs);
             }
             return;
@@ -497,12 +503,45 @@ public final class WatchModule extends XposedModule {
                 if (params.length == 0 || params[0] != StatusBarNotification.class) continue;
                 hook(method).intercept(chain -> {
                     StatusBarNotification notification = (StatusBarNotification) chain.getArg(0);
+                    if (superIsland != null) {
+                        Object self = chain.getThisObject();
+                        superIsland.onPosted(self instanceof NotificationListenerService nls ? nls : null, notification);
+                    }
                     return allowsNotification(app, notification, prefs) ? chain.proceed() : null;
                 });
                 postedHooked++;
             }
             if (postedHooked == 0) {
                 throw new NoSuchMethodException("CompanionNotificationListenerService.onNotificationPosted");
+            }
+            java.util.Set<Method> lifecycleMethods = new java.util.HashSet<>();
+            java.util.Collections.addAll(lifecycleMethods, listener.getDeclaredMethods());
+            java.util.Collections.addAll(lifecycleMethods, NotificationListenerService.class.getDeclaredMethods());
+            for (Method method : lifecycleMethods) {
+                if (method.getName().equals("onNotificationRemoved")) {
+                    Class<?>[] params = method.getParameterTypes();
+                    if (params.length == 0 || params[0] != StatusBarNotification.class) continue;
+                    hook(method).intercept(chain -> {
+                        try {
+                            if (superIsland != null) {
+                                superIsland.onRemoved((StatusBarNotification) chain.getArg(0));
+                            }
+                        } catch (Throwable t) {
+                            Log.w(TAG, "Super Island removal hook failed", t);
+                        }
+                        return chain.proceed();
+                    });
+                } else if (method.getName().equals("onListenerConnected")) {
+                    if (method.getParameterCount() != 0) continue;
+                    hook(method).intercept(chain -> {
+                        Object result = chain.proceed();
+                        if (superIsland != null
+                                && chain.getThisObject() instanceof NotificationListenerService service) {
+                            superIsland.onListenerConnected(service);
+                        }
+                        return result;
+                    });
+                }
             }
             int activeHooked = hookActiveNotifications(listener, listener, app, prefs);
             if (activeHooked == 0) {
@@ -518,6 +557,7 @@ public final class WatchModule extends XposedModule {
                     method.getReturnType() != StatusBarNotification[].class) continue;
             hook(method).intercept(chain -> {
                 Object result = chain.proceed();
+                if (Boolean.TRUE.equals(SuperIslandBridge.INTERNAL_QUERY.get())) return result;
                 if (!listener.isInstance(chain.getThisObject())
                         || !(result instanceof StatusBarNotification[] current)) return result;
                 return java.util.Arrays.stream(current)
@@ -545,6 +585,7 @@ public final class WatchModule extends XposedModule {
     }
 
     private boolean allowsNotification(Context app, StatusBarNotification notification, SharedPreferences prefs) {
+        if (superIsland != null && superIsland.suppressMirror(notification)) return false;
         return NotificationPolicy.allows(notification, prefs);
     }
 

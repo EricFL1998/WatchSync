@@ -618,6 +618,9 @@ class MainActivity : ComponentActivity() {
                     item("alerts") {
                         ExpandableGroup(R.string.notifications, getString(R.string.notifications_summary), expanded, ::toggleCategory,
                             Config.SyncCategory.NOTIFICATIONS, preferences) {
+                            Feature(preferences, Config.SUPER_ISLAND, getString(R.string.super_island_live),
+                                getString(R.string.super_island_live_summary),
+                                available = notificationsAvailable)
                             Feature(preferences, Config.NOTES, getString(R.string.notes),
                                 getString(R.string.notes_summary),
                                 available = notificationsAvailable, stockDefault = true)

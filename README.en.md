@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.9.5. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+An LSPosed API 102 module and Miuix Compose settings app for Xiaomi OEM apps and the stock Galaxy Watch companion stack. Current version is 0.10. The Android app supports API 33 and up. [Download the APK from the LSPosed repository](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## Setup
 
@@ -36,6 +36,7 @@ The floating glass icons open **Status**, **Sync**, and **Health**. Swipe horizo
 | Watch event edits | Controls whether compatible event changes arriving through the Samsung Calendar transport can write back to the phone calendar. Legacy recurring events stay read-only. |
 | Mirrored event alerts | Controls forwarding of calendar notifications through Galaxy Wearable independently of native event sync. |
 | Messages, Notes & tasks | Controls mirrored alerts through Samsung’s existing notification bridge. Enable the source apps in Galaxy Wearable’s notification settings. The mirror remains available while native SMS or to-do sync is enabled. |
+| Super Island to Now Bar | Enable **Sync → Notifications → Super Island to Now Bar** together with the Notifications category master switch; only the Galaxy Watch Plugin scope is required in LSPosed. Converts Xiaomi focus / Super Island notifications (reads title, progress and timer fields from `miui.focus.param` / `param.custom` `baseInfo`, `param_island` image-text and progress-text blocks, `highlightInfo`, and honors the `cancel` signal) directly into bridged Live Updates on the watch, bypassing the Samsung plugin’s filter on `0x40000` notifications, and suppresses the normal mirrored copy to avoid duplicates. Excludes calls, media and group summaries. HyperOS’s Greeze freezer suspends background plugin processes and delays cards: run **Status → One-tap prepare companion apps** (adds watch plugin packages to unrestricted battery and the Greeze no-freeze list) or manually set the Samsung watch plugin’s battery mode to Unrestricted. Requires One UI Watch 9 or newer with bridged Live Updates support. Newly bridged apps default to icon-only Now Bar cards; switch the watch’s Now Bar style to icon-with-text to show `short_critical_text` / countdown text. |
 | To-dos | Syncs simple Xiaomi Notes to-dos and their reminder times into the stock watch Reminder app. Experimental. |
 | Allow watch to-dos to change Notes | Separate opt-in for creating, editing, completing and deleting linked simple to-dos. |
 | Import watch recordings | Uses Xiaomi Recorder’s library after the Samsung plugin finishes a stock watch recording transfer. |
@@ -104,7 +105,7 @@ The beta reads the active Xiaomi preview surface and sends its centre crop as 64
 
 ## HyperModes third-party action SDK
 
-Watch Sync 0.9.5 integrates the HyperModes 5.0 third-party action SDK. With HyperModes 5.0 installed, **Modes → More settings → App actions** and **Automations → Add action → Third-party apps** discover **Watch Sync** and expose these Galaxy Watch controls after authorization:
+Watch Sync 0.10 integrates the HyperModes 5.0 third-party action SDK. With HyperModes 5.0 installed, **Modes → More settings → App actions** and **Automations → Add action → Third-party apps** discover **Watch Sync** and expose these Galaxy Watch controls after authorization:
 
 - Always-on display
 - Raise to wake
@@ -119,7 +120,7 @@ Actions run through the SDK `WatchActionService`; the hooked Galaxy Watch plugin
 
 Install a JDK 17 or newer and Android SDK 37.2. The project includes the Gradle 9.6.1 wrapper. Use `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. For repeated local installs, set `WATCHSYNC_DEBUG_KEYSTORE` to your own Android debug keystore.
 
-Version 0.9.5 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
+Version 0.10 passed JVM tests, Lint, and APK metadata checks. The stock companion and OEM hooks need paired hardware to verify delivery and writes. The included SHM compatibility code uses the supplied module as a reference.
 
 - [Miuix Android setup](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

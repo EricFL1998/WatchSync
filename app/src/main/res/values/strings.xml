@@ -67,7 +67,9 @@
     <string name="permission_granted">Granted</string>
     <string name="permission_grant">Grant access in system settings</string>
     <string name="notifications">Notifications</string>
-    <string name="notifications_summary">Notes reminders and watch to-dos</string>
+    <string name="notifications_summary">Super Island live alerts, Notes reminders and watch to-dos</string>
+    <string name="super_island_live">Super Island to Now Bar</string>
+    <string name="super_island_live_summary">Convert Xiaomi Super Island alerts into Live Updates on a watch with One UI Watch 9 or newer, replacing mirrored alerts.</string>
     <string name="notes">Notes &amp; task alerts</string>
     <string name="notes_summary">Forward selected Xiaomi Notes and to-do alerts through Galaxy Wearable.</string>
     <string name="todos">To-dos</string>

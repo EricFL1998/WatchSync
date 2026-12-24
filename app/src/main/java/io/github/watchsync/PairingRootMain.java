@@ -264,7 +264,26 @@ public final class PairingRootMain {
         if (user == 0) command("/system/bin/cmd", "deviceidle", "whitelist", "+" + pkg);
         if (!miui) return false;
         ensureNoRestrictions(pkg);
+        if (user == 0 && WatchPlugins.isManager(pkg)) ensureMilletNoRestrict(pkg);
         return lockInMemory(pkg);
+    }
+
+    private void ensureMilletNoRestrict(String pkg) {
+        try {
+            var resolver = context.getContentResolver();
+            String current = android.provider.Settings.System.getString(resolver, "MILLET_NO_RESTRICT_APP");
+            Set<String> entries = new java.util.LinkedHashSet<>();
+            if (current != null) {
+                for (String part : current.split(",")) {
+                    String trimmed = part.trim();
+                    if (!trimmed.isEmpty()) entries.add(trimmed);
+                }
+            }
+            if (entries.contains(pkg)) return;
+            entries.add(pkg);
+            String merged = String.join(", ", entries);
+            android.provider.Settings.System.putString(resolver, "MILLET_NO_RESTRICT_APP", merged);
+        } catch (Exception ignored) { }
     }
 
     private void applyBackgroundLaunchAccess(String pkg) {
