@@ -516,7 +516,7 @@ final class SuperIslandBridge {
     private String fingerprint(Work work) {
         SuperIslandModel.Content c = work.content;
         return String.join("|", String.valueOf(c.title), String.valueOf(c.body),
-            String.valueOf(c.capsule), String.valueOf(c.progress), String.valueOf(c.progressMax),
+            String.valueOf(c.subText), String.valueOf(c.capsule), String.valueOf(c.progress), String.valueOf(c.progressMax),
             String.valueOf(c.indeterminate), String.valueOf(c.timerWhen),
             String.valueOf(c.chronometer), String.valueOf(c.countDown),
             String.valueOf(c.showWhen), work.category, appLabel(work.labelPkg));

@@ -27,10 +27,11 @@ final class SuperIslandModel {
         final boolean showWhen;
         final boolean chronometer;
         final boolean countDown;
+        final String subText;
 
         Content(String title, String body, String capsule, Integer progress, int progressMax,
                 boolean indeterminate, Long timerWhen, long when, boolean showWhen,
-                boolean chronometer, boolean countDown) {
+                boolean chronometer, boolean countDown, String subText) {
             this.title = title;
             this.body = body;
             this.capsule = capsule;
@@ -42,6 +43,7 @@ final class SuperIslandModel {
             this.showWhen = showWhen;
             this.chronometer = chronometer;
             this.countDown = countDown;
+            this.subText = subText;
         }
     }
 
@@ -242,8 +244,15 @@ final class SuperIslandModel {
             joinDistinct(str(primary, "desc1"), str(primary, "desc2")),
             textExtra,
             subTextExtra,
-            str(primary, "subTitle")
+            str(primary, "subTitle"),
+            str(hintInfo, "title"),
+            str(hintInfo, "content")
         );
+
+        String hintTitle = str(hintInfo, "title");
+        if (hintTitle != null && hintTitle.length() > 20) hintTitle = null;
+        String subText = subTextCandidate(body, title, capsule,
+            str(baseInfo, "specialTitle"), hintTitle, str(baseInfo, "extraTitle"));
 
         Integer progress = null;
         int progressMax = 100;
@@ -265,7 +274,7 @@ final class SuperIslandModel {
             }
         }
         return new Content(title, body, capsule, progress, progressMax, indeterminate,
-            timerWhen, when, effectiveShowWhen, chronometer, isCountDown);
+            timerWhen, when, effectiveShowWhen, chronometer, isCountDown, subText);
     }
 
     static Map<String, Object> dataMap(Content content, String appName, String category,
@@ -295,6 +304,9 @@ final class SuperIslandModel {
         if (map.get("title_raw") == null) map.remove("title_raw");
         if (content.body != null && !content.body.isEmpty()) {
             map.put("text_raw", content.body);
+        }
+        if (content.subText != null && !content.subText.isEmpty()) {
+            map.put("sub_text_raw", content.subText);
         }
 
         map.put("priority", 1);
@@ -404,6 +416,17 @@ final class SuperIslandModel {
             return joined.length() <= 80 ? joined : ta;
         }
         return hasA ? a.trim() : hasB ? b.trim() : null;
+    }
+
+    private static String subTextCandidate(String body, String title, String capsule, String... candidates) {
+        for (String value : candidates) {
+            if (isEmpty(value)) continue;
+            String t = value.trim();
+            if (t.equals(title) || t.equals(capsule)) continue;
+            if (body != null && body.contains(t)) continue;
+            return t;
+        }
+        return "";
     }
 
     private static String formatDuration(long ms) {

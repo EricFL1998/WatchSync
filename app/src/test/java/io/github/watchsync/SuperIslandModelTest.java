@@ -121,6 +121,24 @@ public class SuperIslandModelTest {
         assertEquals("安宁华庭2区8号底商店菜鸟驿站", p.body);
     }
 
+    @Test public void jdPickupCodeFromHintInfoShownInSubTextWithoutActionButtonText() {
+        String json = "{\"param_v2\":{\"baseInfo\":{\"title\":\"取件提醒\","
+            + "\"content\":\"包裹已送达，点击查看取件地址\",\"type\":2},"
+            + "\"ticker\":\"待取件\",\"aodTitle\":\"待取件\","
+            + "\"hintInfo\":{\"type\":1,\"title\":\"13-1-8688\",\"actionInfo\":{\"actionTitle\":\"立即查看\"}}}}";
+        SuperIslandModel.Content c = SuperIslandModel.parse(json, null, "取件提醒",
+            "包裹已送达，点击查看取件地址", null, NOW, true, false, false, NOW);
+        assertEquals("取件提醒", c.title);
+        assertEquals("包裹已送达，点击查看取件地址", c.body);
+        assertEquals("13-1-8688", c.subText);
+        assertEquals("待取件", c.capsule);
+
+        Map<String, Object> map = SuperIslandModel.dataMap(c, "京东", "status", 0x4000A, 1L, NOW, NOW);
+        assertEquals("13-1-8688", map.get("sub_text_raw"));
+        assertEquals("包裹已送达，点击查看取件地址", map.get("text_raw"));
+        assertFalse(map.values().contains("立即查看"));
+    }
+
     @Test public void taxiSceneReadsTickerAndBaseInfoAndCancelFlag() {
         String json = "{\"param_v2\":{\"business\":\"taxi\",\"ticker\":\"3分钟后到达\",\"updatable\":true,"
             + "\"baseInfo\":{\"title\":\"司机正在赶来\",\"subTitle\":\"距上车点 200 米\",\"content\":\"京A12345\"}}}";
