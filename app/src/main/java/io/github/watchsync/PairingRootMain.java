@@ -57,20 +57,37 @@ public final class PairingRootMain {
 
     private final Context context;
     private final int user;
+    private final String mode;
     private final boolean boot;
     private final Set<String> prior;
     private final Set<PairingPolicy.Access> access;
     private final PackageManager pm;
+    private final android.content.ContentResolver systemResolver;
     private final boolean miui;
 
-    private PairingRootMain(Context context, int user, boolean boot, Set<String> prior, Set<PairingPolicy.Access> access) {
+    private PairingRootMain(Context context, int user, String mode, Set<String> prior, Set<PairingPolicy.Access> access) {
         this.context = context;
         this.user = user;
-        this.boot = boot;
+        this.mode = mode;
+        this.boot = "boot".equals(mode);
         this.prior = prior;
         this.access = access;
         pm = context.getPackageManager();
+        systemResolver = systemResolver(context);
         miui = Config.signed(Config.info(context, PairingPolicy.SECURITY), Config.CLOCK_SIGNER);
+    }
+
+
+    private static android.content.ContentResolver systemResolver(Context fallback) {
+        try {
+            Class<?> thread = Class.forName("android.app.ActivityThread");
+            Object current = Reflect.method(thread, "currentActivityThread").invoke(null);
+            if (current == null) current = Reflect.method(thread, "systemMain").invoke(null);
+            Context system = (Context) Reflect.method(thread, "getSystemContext").invoke(current);
+            return system.getContentResolver();
+        } catch (Exception e) {
+            return fallback.getContentResolver();
+        }
     }
 
     public static void main(String[] args) {
@@ -78,18 +95,19 @@ public final class PairingRootMain {
             if (Process.myUid() != 0 || args.length < 2) throw new SecurityException();
             int user = Integer.parseInt(args[1]);
             if (user < 0 || user > 9999) throw new IllegalArgumentException();
-            boolean boot = "boot".equals(args[0]);
-            if (!boot && !"prepare".equals(args[0])) throw new IllegalArgumentException();
+            String mode = args[0];
+            boolean boot = "boot".equals(mode);
+            if (!boot && !"prepare".equals(mode) && !"keepalive".equals(mode)) throw new IllegalArgumentException();
             Set<String> prior = new HashSet<>();
             var access = EnumSet.noneOf(PairingPolicy.Access.class);
             for (int index = 2; index < args.length; index++) {
                 if (boot) {
                     if (PairingPolicy.role(args[index]) != PairingPolicy.Role.OTHER) prior.add(args[index]);
-                } else {
+                } else if (!"keepalive".equals(mode)) {
                     access.add(PairingPolicy.Access.valueOf(args[index]));
                 }
             }
-            JSONObject result = new PairingRootMain(userContext(user), user, boot, prior, access).run();
+            JSONObject result = new PairingRootMain(userContext(user), user, mode, prior, access).run();
             System.out.println(MARKER + result);
         } catch (Throwable failure) {
             failure.printStackTrace(System.err);
@@ -114,6 +132,7 @@ public final class PairingRootMain {
     }
 
     private JSONObject run() throws Exception {
+        if ("keepalive".equals(mode)) return runKeepalive();
         List<PackageInfo> candidates = pm.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES
                 | PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES)
             .stream().filter(info -> PairingPolicy.role(info.packageName) != PairingPolicy.Role.OTHER)
@@ -253,6 +272,49 @@ public final class PairingRootMain {
             .put("listenersRequested", listenersRequested).put("listenersFailed", listenersFailed).put("stopped", stopped);
     }
 
+    private JSONObject runKeepalive() throws Exception {
+        JSONArray rows = new JSONArray();
+        for (PackageInfo info : pm.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)) {
+            String pkg = info.packageName;
+            if (!WatchPlugins.isManager(pkg) || !usable(info)) continue;
+            try {
+                boolean stopped = (info.applicationInfo.flags & ApplicationInfo.FLAG_STOPPED) != 0;
+                boolean locked = applyBackgroundKeepalive(pkg);
+                int rebound = 0;
+                for (ComponentName listener : notificationServices(pkg)) {
+                    if (!listenerApproved(listener)) continue;
+                    try {
+                        NotificationListenerService.requestRebind(listener);
+                        rebound++;
+                    } catch (RuntimeException ignored) { }
+                }
+                boolean nativeBattery = miui && hasNoRestrictions(pkg);
+                boolean milletListed = inMilletNoRestrict(pkg);
+                rows.put(new JSONObject().put("package", pkg).put("state", "prepared")
+                    .put("nativeBattery", nativeBattery).put("milletListed", milletListed)
+                    .put("noFreeze", nativeBattery || milletListed)
+                    .put("locked", locked).put("listenersRebound", rebound).put("stopped", stopped));
+            } catch (Exception e) {
+                e.printStackTrace(System.err);
+                rows.put(new JSONObject().put("package", pkg).put("state", "failed")
+                    .put("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+            }
+        }
+        return new JSONObject().put("rows", rows).put("miui", miui).put("mode", mode)
+            .put("checkedAt", System.currentTimeMillis());
+    }
+
+    private boolean inMilletNoRestrict(String pkg) {
+        try {
+            String current = commandOutput("/system/bin/settings", "get", "system", "MILLET_NO_RESTRICT_APP");
+            if (current == null || "null".equals(current)) return false;
+            for (String part : current.split(",")) {
+                if (pkg.equals(part.trim())) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     private boolean applyBackgroundKeepalive(String pkg) {
         String id = Integer.toString(user);
         command("/system/bin/cmd", "appops", "set", "--user", id, pkg,
@@ -383,7 +445,8 @@ public final class PairingRootMain {
     }
 
     private boolean listenerApproved(ComponentName component) {
-        String listeners = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
+        String listeners = commandOutput("/system/bin/settings", "get", "secure", "enabled_notification_listeners");
+        if (listeners == null || "null".equals(listeners)) return false;
         if (listeners == null) return false;
         var enabled = Arrays.asList(listeners.split(":"));
         return enabled.contains(component.flattenToString()) || enabled.contains(component.flattenToShortString());
@@ -395,38 +458,53 @@ public final class PairingRootMain {
 
     private void ensureNoRestrictions(String pkg) {
         if (!hasSignedPowerKeeper()) return;
-        Uri uri = Uri.parse(POWER_USER_TABLE);
-        var resolver = context.getContentResolver();
-        ContentValues values = new ContentValues();
-        values.put("userId", user);
-        values.put("pkgName", pkg);
-        values.put("bgControl", "noRestrict");
-        values.put("lastConfigured", System.currentTimeMillis());
+        String now = Long.toString(System.currentTimeMillis());
+        String where = "userId=" + user + " AND pkgName='" + pkg + "'";
+        command("/system/bin/content", "update", "--uri", POWER_USER_TABLE,
+            "--bind", "bgControl:s:noRestrict", "--bind", "lastConfigured:l:" + now, "--where", where);
+        if (hasNoRestrictions(pkg)) return;
+        command("/system/bin/content", "insert", "--uri", POWER_USER_TABLE,
+            "--bind", "userId:i:" + user, "--bind", "pkgName:s:" + pkg,
+            "--bind", "bgControl:s:noRestrict", "--bind", "lastConfigured:l:" + now);
+        if (!hasNoRestrictions(pkg)) ensureMilletFallback(pkg);
+    }
+
+    private void ensureMilletFallback(String pkg) {
         try {
-            long rowId = -1L;
-            try (var cursor = resolver.query(uri, new String[]{"_id"},
-                    "userId = ? AND pkgName = ?", new String[]{Integer.toString(user), pkg}, null)) {
-                if (cursor != null && cursor.moveToFirst()) rowId = cursor.getLong(0);
+            String current = commandOutput("/system/bin/settings", "get", "system", "MILLET_NO_RESTRICT_APP");
+            Set<String> entries = new java.util.LinkedHashSet<>();
+            if (current != null && !"null".equals(current)) {
+                for (String part : current.split(",")) {
+                    String trimmed = part.trim();
+                    if (!trimmed.isEmpty()) entries.add(trimmed);
+                }
             }
-            if (rowId >= 0) {
-                resolver.update(ContentUris.withAppendedId(uri, rowId), values, null, null);
-            } else {
-                resolver.insert(uri, values);
-            }
+            if (entries.contains(pkg)) return;
+            entries.add(pkg);
+            command("/system/bin/settings", "put", "system", "MILLET_NO_RESTRICT_APP", String.join(", ", entries));
         } catch (Exception ignored) { }
     }
 
     private boolean hasNoRestrictions(String pkg) {
         if (!hasSignedPowerKeeper()) return false;
+        String out = commandOutput("/system/bin/content", "query", "--uri", POWER_USER_TABLE,
+            "--projection", "bgControl", "--where", "userId=" + user + " AND pkgName='" + pkg + "'");
+        return out != null && out.contains("bgControl=noRestrict");
+    }
+
+    private static String commandOutput(String... args) {
+        java.lang.Process process = null;
         try {
-            Uri uri = Uri.parse(POWER_USER_TABLE);
-            var resolver = context.getContentResolver();
-            String selection = "userId = ? AND pkgName = ?";
-            String[] args = {Integer.toString(user), pkg};
-            try (var cursor = resolver.query(uri, new String[]{"bgControl"}, selection, args, null)) {
-                return cursor != null && cursor.moveToFirst() && "noRestrict".equals(cursor.getString(0));
+            process = new ProcessBuilder(args).redirectErrorStream(true).start();
+            String text = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return null;
             }
-        } catch (Exception ignored) { return false; }
+            return process.exitValue() == 0 ? text : null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private boolean lockInMemory(String pkg) {
@@ -456,7 +534,7 @@ public final class PairingRootMain {
                     request.putStringArray("extra_package", new String[]{pkg});
                     request.putInt("extra_flags", 0);
                     request.putInt("extra_user_id", user);
-                    context.getContentResolver().call(authority, "6", null, request);
+                    systemResolver.call(authority, "6", null, request);
                     if ("PERM_ID_AUTOSTART".equals(fieldName)) autostartGranted = true;
                 } catch (ReflectiveOperationException | RuntimeException ignored) { }
             }

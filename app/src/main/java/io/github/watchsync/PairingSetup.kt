@@ -28,8 +28,15 @@ internal object PairingSetup {
     private const val REPORT = "last_report"
     private const val ATTEMPT = "last_prepare_attempt"
     private const val BOOT_REPORT = "boot_report"
+    private const val AUTO_KEEPALIVE_FEATURE = "auto_keepalive_enabled"
+    private const val AUTO_KEEPALIVE_OK = "auto_keepalive_root_ok"
+    private const val AUTO_KEEPALIVE_LAST_OK = "auto_keepalive_last_ok"
+    private const val AUTO_KEEPALIVE_LAST_FAIL = "auto_keepalive_last_fail"
+    private const val AUTO_KEEPALIVE_LAST_ERR = "auto_keepalive_last_err"
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
+    private val keepaliveExecutor = Executors.newSingleThreadExecutor()
+    private val keepaliveRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
     var running by mutableStateOf(false)
         private set
@@ -63,7 +70,7 @@ internal object PairingSetup {
         val selected = selectedAccess(options)
         running = true
         executor.execute {
-            val result = runAsRoot(app, boot = false, targets = selected.map { it.name })
+            val result = runAsRoot(app, mode = "prepare", targets = selected.map { it.name })
             val prepared = result.rows().asSequence()
                 .filter { it.optString("state") == "prepared" }
                 .map { it.getString("package") }.toSet()
@@ -106,13 +113,17 @@ internal object PairingSetup {
     }
 
     fun setBoot(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(BOOT_ENABLED, enabled).apply()
-        if (!enabled) context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
+        val store = prefs(context)
+        store.edit().putBoolean(BOOT_ENABLED, enabled).apply()
+        if (!enabled && !store.getBoolean(AUTO_KEEPALIVE_FEATURE, false)) {
+            context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
+        }
         refresh(context)
     }
 
     fun scheduleBoot(context: Context) {
-        if (!prefs(context).getBoolean(BOOT_ENABLED, false)) return
+        val store = prefs(context)
+        if (!store.getBoolean(BOOT_ENABLED, false) && !store.getBoolean(AUTO_KEEPALIVE_FEATURE, false)) return
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, PairingBootJob::class.java))
             .setMinimumLatency(12_000)
             .setOverrideDeadline(90_000)
@@ -128,11 +139,13 @@ internal object PairingSetup {
             val store = prefs(app)
             val managed = store.getStringSet(PairingPolicy.MANAGED, emptySet()).orEmpty()
             if (store.getBoolean(BOOT_ENABLED, false) && managed.isNotEmpty()) {
-                val result = runAsRoot(app, boot = true,
+                val result = runAsRoot(app, mode = "boot",
                     targets = managed.filter { PairingPolicy.role(it) != PairingPolicy.Role.OTHER })
                 if (!Thread.currentThread().isInterrupted) {
                     store.edit().putString(BOOT_REPORT, result.toString()).apply()
                 }
+            } else if (store.getBoolean(AUTO_KEEPALIVE_FEATURE, false)) {
+                runAsRoot(app, mode = "keepalive", targets = emptyList())
             }
             main.post {
                 refresh(app)
@@ -141,7 +154,55 @@ internal object PairingSetup {
         }
     }
 
-    private fun runAsRoot(context: Context, boot: Boolean, targets: List<String>): JSONObject {
+    fun ensureBackgroundKeepalive(context: Context, options: SharedPreferences?) {
+        val store = prefs(context)
+        val superIsland = options?.getBoolean(Config.SUPER_ISLAND, false) == true
+        if (options != null && store.getBoolean(AUTO_KEEPALIVE_FEATURE, false) != superIsland) {
+            store.edit().putBoolean(AUTO_KEEPALIVE_FEATURE, superIsland).apply()
+            if (superIsland) scheduleBoot(context)
+        }
+        if (!superIsland && !store.getBoolean(AUTO_KEEPALIVE_OK, false)) return
+        if (!keepaliveRunning.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        keepaliveExecutor.execute {
+            try {
+                val now = System.currentTimeMillis()
+                val lastOk = store.getLong(AUTO_KEEPALIVE_LAST_OK, 0L)
+                val lastFail = store.getLong(AUTO_KEEPALIVE_LAST_FAIL, 0L)
+                val lastErr = store.getString(AUTO_KEEPALIVE_LAST_ERR, null)
+                val failCooldown = if (lastFail <= 0L) 0L else if (lastErr == "root_required") 60_000L else 10 * 60_000L
+                if (now - lastOk < 12 * 60 * 60_000L || now - lastFail < failCooldown) return@execute
+                val result = runAsRoot(app, mode = "keepalive", targets = emptyList())
+                if (result.has("problem")) {
+                    store.edit().putLong(AUTO_KEEPALIVE_LAST_FAIL, now)
+                        .putString(AUTO_KEEPALIVE_LAST_ERR, result.optString("problem")).apply()
+                    return@execute
+                }
+                val rows = result.rows()
+                val rootGranted = rows.any { it.optString("state") == "prepared" }
+                if (!rootGranted) {
+                    store.edit().putLong(AUTO_KEEPALIVE_LAST_FAIL, now).apply()
+                    return@execute
+                }
+                val noFreezeOk = if (result.optBoolean("miui")) {
+                    rows.any { it.optBoolean("noFreeze") }
+                } else true
+                val edit = store.edit().putBoolean(AUTO_KEEPALIVE_OK, true)
+                if (noFreezeOk) {
+                    edit.putLong(AUTO_KEEPALIVE_LAST_OK, now).remove(AUTO_KEEPALIVE_LAST_FAIL)
+                        .remove(AUTO_KEEPALIVE_LAST_ERR)
+                } else {
+                    edit.putLong(AUTO_KEEPALIVE_LAST_FAIL, now)
+                }
+                edit.apply()
+            } catch (_: Throwable) {
+            } finally {
+                keepaliveRunning.set(false)
+            }
+        }
+    }
+
+    private fun runAsRoot(context: Context, mode: String, targets: List<String>): JSONObject {
         var output: File? = null
         var process: java.lang.Process? = null
         return try {
@@ -149,13 +210,14 @@ internal object PairingSetup {
             output = log
             val args = listOf(
                 "/system/bin/app_process", "/system/bin", PairingRootMain::class.java.name,
-                if (boot) "boot" else "prepare", (Process.myUid() / 100_000).toString(),
+                mode, (Process.myUid() / 100_000).toString(),
             ) + targets
             val shell = "CLASSPATH=" + quote(context.applicationInfo.sourceDir) + " exec " +
                 args.joinToString(" ") { quote(it) }
             process = ProcessBuilder("su", "-c", shell)
                 .redirectErrorStream(true).redirectOutput(log).start()
-            if (!process.waitFor(100, TimeUnit.SECONDS)) return problem("timeout")
+            val timeout = if (mode == "keepalive") 45L else 100L
+            if (!process.waitFor(timeout, TimeUnit.SECONDS)) return problem("timeout")
             val result = log.useLines { lines -> lines.firstOrNull { it.startsWith(PairingRootMain.MARKER) } }
             val parsed = result?.removePrefix(PairingRootMain.MARKER)?.let(::decode)
             parsed ?: problem(if (process.exitValue() == 0) "system_unavailable" else "root_required")

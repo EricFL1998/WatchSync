@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         BridgeAccess.grant(this)
         PairingSetup.refresh(this)
+        PairingSetup.ensureBackgroundKeepalive(this, FrameworkConnection.binding?.preferences)
         revision++
     }
 
@@ -162,6 +163,9 @@ class MainActivity : ComponentActivity() {
         }
         val binding = FrameworkConnection.binding
         val preferences = binding?.preferences
+        LaunchedEffect(preferences, preferences?.getBoolean(Config.SUPER_ISLAND, false)) {
+            PairingSetup.ensureBackgroundKeepalive(this@MainActivity, preferences)
+        }
         val clock = remember(revision) { Config.info(this, Config.CLOCK) }
         val notes = remember(revision) { Config.info(this, Config.NOTES_APP) }
         val xiaomiCalendar = remember(revision) { Config.info(this, Config.CALENDAR_APP) }
