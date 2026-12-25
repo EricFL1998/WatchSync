@@ -16,6 +16,10 @@ import android.view.SurfaceView;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 final class CameraShutterBridge {
     static final String EXTRA_WATCH_SESSION = BuildConfig.APPLICATION_ID + ".camera_session";
@@ -341,6 +345,61 @@ final class CameraShutterBridge {
         return null;
     }
 
+    static long areaOf(int width, int height) {
+        return width > 0 && height > 0 ? (long) width * height : 0L;
+    }
+
+    private List<SurfaceView> previewCandidates() {
+        List<SurfaceView> empty = new ArrayList<>();
+        Activity camera = focusedCamera.get();
+        if (camera == null || camera.isFinishing() || camera.isDestroyed()) return empty;
+        List<SurfaceView> holder = new ArrayList<>();
+        CountDownLatch latch = new CountDownLatch(1);
+        main.post(() -> {
+            try {
+                android.view.View root = camera.getWindow().getDecorView();
+                List<SurfaceView> found = new ArrayList<>();
+                int[] textures = new int[1];
+                collectSurfacesOnUi(root, found, textures);
+                found.sort((a, b) -> Long.compare(
+                    areaOf(b.getWidth(), b.getHeight()), areaOf(a.getWidth(), a.getHeight())));
+                holder.addAll(found);
+                StringBuilder summary = new StringBuilder("textureViews=").append(textures[0])
+                    .append(" surfaces=").append(found.size());
+                for (int i = 0; i < Math.min(8, found.size()); i++) {
+                    summary.append(" ; ").append(BluetoothCameraPreview.describeSurface(found.get(i)));
+                }
+                DiagnosticLog.camera("surface_inventory", summary.toString());
+            } catch (RuntimeException e) {
+                DiagnosticLog.cameraError("surface_inventory", e);
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(800, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return new ArrayList<>(holder);
+    }
+
+    private static void collectSurfacesOnUi(android.view.View view, List<SurfaceView> found, int[] textures) {
+        if (view instanceof android.view.TextureView) textures[0]++;
+        if (view instanceof SurfaceView surface && surface.isShown()
+                && surface.getWidth() > 0 && surface.getHeight() > 0
+                && surface.getHolder() != null && surface.getHolder().getSurface() != null
+                && surface.getHolder().getSurface().isValid()) {
+            found.add(surface);
+        }
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.view.View child = group.getChildAt(i);
+                if (child != null) collectSurfacesOnUi(child, found, textures);
+            }
+        }
+    }
+
     private static Method optional(Class<?> type, String name) {
         try {
             return Reflect.method(type, name);
@@ -401,7 +460,8 @@ final class CameraShutterBridge {
             try { return previewSource(); }
             catch (Exception e) { return null; }
         }, this::isCameraForegroundActive,
-            phase -> WatchModule.safely("report Watch7 camera preview", () -> reportPreview(token, phase)));
+            phase -> WatchModule.safely("report Watch7 camera preview", () -> reportPreview(token, phase)),
+            this::previewCandidates);
         preview.start();
     }
 

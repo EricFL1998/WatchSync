@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.10.4**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
+Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，配有 Miuix Compose 设置界面。它让部分小米系统应用与手表上的三星原生应用协作。当前版本为 **0.10.5**，支持 Android 13（API 33）及以上。[从 LSPosed 仓库下载 APK](https://github.com/Xposed-Modules-Repo/io.github.ericfl1998.watchsync/releases)
 
 ## 安装与配置
 
@@ -84,7 +84,7 @@ Watch Sync 是面向小米手机和 Galaxy Watch 的 LSPosed API 102 模块，�
 3. 解锁手机后打开手表相机控制器。退出手表控制器时，本次联动打开的手机相机会关闭。如果 HyperOS 限制后台打开相机，可在同步页修复 Galaxy Watch 插件的后台弹出界面权限，也可手动打开小米相机并停留在 **拍照** 模式。
 4. 查看手表预览并拍一张照片，确认照片出现在小米相册。锁屏或离开相机后，预览会结束。
 
-预览将小米相机画面中心裁剪为 640×640，以 H.264（30 FPS、700 kbps CBR、2 秒关键帧间隔、实时优先级与低延迟模式）经已绑定手表的蓝牙媒体通道发送。PixelCopy 采样在独立后台线程运行，编码结果经独立 RFCOMM 写线程单次合并写入帧头与帧体，并限制最多 2 帧排队背压。控制连接独立处理保活、暂停、恢复、关键帧和断开；无活动会话时收到手表 `notify-camera-controller-app-resumed` 会重新拉起取景。模块适配 watch7plugin 2.2.15 混淆后的 `CapabilityInfo.j()` 节点读取并提供通用 Set 扫描与相机能力兜底，非三星机型上拦截 `DisplayDeviceListReceiver.onReceive` 以避免 `semGetWifiDisplayStatus()` 崩溃；在确实已授予系统通知使用权时自动清理并静默拦截插件 ID 2102「允许通知」误报。快门调用小米相机的原生拍摄流程，并读取拍照回调。Wi-Fi Display、手表变焦、触控对焦、录像和缩略图传输还有待适配。
+预览将小米相机画面中心裁剪为 640×640，以 H.264（30 FPS、700 kbps CBR、2 秒关键帧间隔、实时优先级与低延迟模式）经已绑定手表的蓝牙媒体通道发送。PixelCopy 采样在独立后台线程运行，编码结果经独立 RFCOMM 写线程单次合并写入帧头与帧体，并限制最多 2 帧排队背压。采样输出持续为纯黑像素时，会先重试全幅拷贝并自动探测、切换到窗口内真正有画面的 `SurfaceView`。控制连接独立处理保活、暂停、恢复、关键帧和断开；无活动会话时收到手表 `notify-camera-controller-app-resumed` 会重新拉起取景。模块适配 watch7plugin 2.2.15 混淆后的 `CapabilityInfo.j()` 节点读取并提供通用 Set 扫描与相机能力兜底，非三星机型上拦截 `DisplayDeviceListReceiver.onReceive` 以避免 `semGetWifiDisplayStatus()` 崩溃；在确实已授予系统通知使用权时自动清理并静默拦截插件 ID 2102「允许通知」误报。快门调用小米相机的原生拍摄流程，并读取拍照回调。Wi-Fi Display、手表变焦、触控对焦、录像和缩略图传输还有待适配。
 
 单独的相机启动和快门选项适用于手表原生控制器已经可用的场景。关闭蓝牙预览会结束模块会话。若控制器已被旧版停用，则可能需要单独恢复。
 
@@ -173,7 +173,7 @@ Watch Sync 0.10.3 接入 HyperModes 5.0 的第三方应用操作 SDK。安装 Hy
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.10.4 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
+如需反复覆盖安装本地构建，可通过 `WATCHSYNC_DEBUG_KEYSTORE` 指定自己的调试签名文件。0.10.5 已通过 JVM 单测、Lint 和 APK 元数据检查。三星原生伴侣应用、手表界面、实际响铃和健康数据写入仍需配对真机验证。
 
 - [Miuix Android 配置](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
 - [libxposed API 102](https://github.com/libxposed/api)

@@ -28,10 +28,15 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,6 +55,14 @@ final class BluetoothCameraPreview {
     static final int PRIORITY_REALTIME = 0;
     static final int LOW_LATENCY_ENABLED = 1;
     static final int WRITE_QUEUE_CAPACITY = 2;
+    static final int LUMA_MAX_MIN = 16;
+    static final int LUMA_BRIGHT_CHANNEL = 12;
+    private static final int LUMA_GRID = 24;
+    private static final long LUMA_CHECK_INTERVAL_MS = 1000L;
+    private static final long DARK_BEFORE_PROBE_MS = 1500L;
+    private static final long PROBE_COOLDOWN_MS = 4000L;
+    private static final int PROBE_BITMAP_SIZE = 96;
+    private static final int MAX_PROBE_CANDIDATES = 8;
     private static final int MAX_PACKET = 512 * 1024;
     static final int CONNECT_ATTEMPTS = 24;
     static final int MAX_SURFACE_MISSES = 20;
@@ -58,14 +71,22 @@ final class BluetoothCameraPreview {
     private final Context context;
     private final String address;
     private final Supplier<SurfaceView> source;
+    private final Supplier<List<SurfaceView>> candidates;
     private final BooleanSupplier cameraActive;
     private final Consumer<String> state;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("Watch7 camera encoder");
     private final HandlerThread samplerThread = new HandlerThread("Watch7 camera sampler");
+    private final HandlerThread probeThread = new HandlerThread("Watch7 camera probe callbacks");
+    private final ExecutorService probeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Watch7 surface probe job");
+        t.setDaemon(true);
+        return t;
+    });
     private final BlockingQueue<byte[]> writeQueue = new ArrayBlockingQueue<>(WRITE_QUEUE_CAPACITY);
     private final AtomicBoolean closed = new AtomicBoolean();
     private final AtomicBoolean keyRequested = new AtomicBoolean();
+    private final AtomicBoolean probeRunning = new AtomicBoolean();
     private final AtomicBoolean interruptionSeen = new AtomicBoolean();
     private final AtomicInteger readFailures = new AtomicInteger();
     private final AtomicInteger droppedFrames = new AtomicInteger();
@@ -77,8 +98,18 @@ final class BluetoothCameraPreview {
     private volatile OutputStream video;
     private Handler worker;
     private Handler sampler;
+    private Handler probe;
     private Thread writerThread;
     private volatile Bitmap bitmap;
+    private volatile SurfaceView overrideView;
+    private volatile SurfaceView lastSampledView;
+    private volatile boolean useFullFrame;
+    private volatile long lastProbeStartMs;
+    private volatile long darkSinceMs;
+    private long lastLumaCheckMs;
+    private long lastDarkLogMs;
+    private boolean lastLumaUsable = true;
+    private SurfaceView lastLoggedView;
     private Surface encoderSurface;
     private MediaCodec encoder;
     private long lastTimestampUs;
@@ -91,9 +122,16 @@ final class BluetoothCameraPreview {
 
     BluetoothCameraPreview(Context context, String address, Supplier<SurfaceView> source,
             BooleanSupplier cameraActive, Consumer<String> state) {
+        this(context, address, source, cameraActive, state, null);
+    }
+
+    BluetoothCameraPreview(Context context, String address, Supplier<SurfaceView> source,
+            BooleanSupplier cameraActive, Consumer<String> state,
+            Supplier<List<SurfaceView>> candidates) {
         this.context = context;
         this.address = address;
         this.source = source;
+        this.candidates = candidates;
         this.cameraActive = cameraActive;
         this.state = state;
     }
@@ -119,6 +157,8 @@ final class BluetoothCameraPreview {
         worker = new Handler(thread.getLooper());
         samplerThread.start();
         sampler = new Handler(samplerThread.getLooper());
+        probeThread.start();
+        probe = new Handler(probeThread.getLooper());
         writerThread = new Thread(this::writeLoop, "Watch7 camera bt writer");
         writerThread.start();
         main.postDelayed(startupTimeout, 18_000);
@@ -284,8 +324,8 @@ final class BluetoothCameraPreview {
 
     private void sample() {
         if (closed.get()) return;
-        SurfaceView view = source.get();
-        if (view == null) {
+        SurfaceView view = currentView();
+        if (view == null || !isValidSource(view)) {
             interruptionSeen.set(true);
             if (shouldTerminateOnTransientCaptureError(firstPts >= 0L, cameraActive.getAsBoolean(),
                     ++surfaceMisses, MAX_SURFACE_MISSES)) {
@@ -294,6 +334,10 @@ final class BluetoothCameraPreview {
                 sampleSoon(RETRY_PERIOD_MS);
             }
             return;
+        }
+        if (view != lastLoggedView) {
+            lastLoggedView = view;
+            DiagnosticLog.camera("preview_source", describeSurface(view) + " fullFrame=" + useFullFrame);
         }
         if (paused) {
             sampleSoon(RETRY_PERIOD_MS);
@@ -312,10 +356,15 @@ final class BluetoothCameraPreview {
             return;
         }
         surfaceMisses = 0;
+        lastSampledView = view;
         Rect crop = new Rect((frame.width() - side) / 2, (frame.height() - side) / 2,
             (frame.width() + side) / 2, (frame.height() + side) / 2);
         try {
-            PixelCopy.request(view, crop, bitmap, this::onPixelCopy, worker);
+            if (useFullFrame) {
+                PixelCopy.request(view.getHolder().getSurface(), null, bitmap, this::onPixelCopy, worker);
+            } else {
+                PixelCopy.request(view, crop, bitmap, this::onPixelCopy, worker);
+            }
         } catch (RuntimeException e) {
             interruptionSeen.set(true);
             int failures = readFailures.incrementAndGet();
@@ -328,10 +377,194 @@ final class BluetoothCameraPreview {
         }
     }
 
+    private SurfaceView currentView() {
+        SurfaceView override = overrideView;
+        if (override != null) {
+            if (isValidSource(override)) return override;
+            overrideView = null;
+        }
+        return source.get();
+    }
+
+    private static boolean isValidSource(SurfaceView view) {
+        try {
+            return view != null && view.isShown() && view.getWidth() > 0 && view.getHeight() > 0
+                && view.getHolder() != null && view.getHolder().getSurface() != null
+                && view.getHolder().getSurface().isValid();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    static int maxColorChannel(int color) {
+        int r = (color >> 16) & 0xFF;
+        int g = (color >> 8) & 0xFF;
+        int b = color & 0xFF;
+        return Math.max(r, Math.max(g, b));
+    }
+
+    static boolean isPreviewLumaUsable(int maxChannel, int brightSamples, int totalSamples) {
+        return totalSamples > 0 && maxChannel >= LUMA_MAX_MIN && brightSamples * 50 >= totalSamples;
+    }
+
+    private record Luma(int maxChannel, int bright, int total) {
+        boolean usable() { return isPreviewLumaUsable(maxChannel, bright, total); }
+    }
+
+    private static Luma measureLuma(Bitmap bmp, int grid) {
+        if (bmp == null || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return new Luma(0, 0, 0);
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int maxChannel = 0, bright = 0, total = 0;
+        for (int gy = 0; gy < grid; gy++) {
+            int y = Math.min(h - 1, (int) ((gy + 0.5f) * h / grid));
+            for (int gx = 0; gx < grid; gx++) {
+                int x = Math.min(w - 1, (int) ((gx + 0.5f) * w / grid));
+                int ch = maxColorChannel(bmp.getPixel(x, y));
+                if (ch > maxChannel) maxChannel = ch;
+                if (ch >= LUMA_BRIGHT_CHANNEL) bright++;
+                total++;
+            }
+        }
+        return new Luma(maxChannel, bright, total);
+    }
+
+    static String describeSurface(SurfaceView view) {
+        if (view == null) return "null";
+        try {
+            StringBuilder sb = new StringBuilder(view.getClass().getSimpleName());
+            int id = view.getId();
+            if (id != -1) {
+                sb.append('@');
+                try { sb.append(view.getResources().getResourceEntryName(id)); }
+                catch (RuntimeException ignored) { sb.append(Integer.toHexString(id)); }
+            }
+            sb.append('(').append(view.getWidth()).append('x').append(view.getHeight()).append(')');
+            sb.append(" frame=").append(view.getHolder().getSurfaceFrame());
+            android.view.ViewParent p = view.getParent();
+            if (p instanceof android.view.View pv) {
+                sb.append(" parentTag=").append(String.valueOf(pv.getTag()));
+            }
+            sb.append(" shown=").append(view.isShown());
+            return sb.toString();
+        } catch (RuntimeException e) {
+            return "describe_error:" + e.getClass().getSimpleName();
+        }
+    }
+
+    private void checkPreviewLuma(SurfaceView view) {
+        try {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastLumaCheckMs < LUMA_CHECK_INTERVAL_MS) return;
+            lastLumaCheckMs = now;
+            Luma luma = measureLuma(bitmap, LUMA_GRID);
+            if (luma.usable()) {
+                darkSinceMs = 0L;
+                if (!lastLumaUsable) {
+                    lastLumaUsable = true;
+                    DiagnosticLog.camera("preview_luma_ok", "max=" + luma.maxChannel + " view=" + describeSurface(view));
+                }
+                return;
+            }
+            lastLumaUsable = false;
+            if (darkSinceMs == 0L) darkSinceMs = now;
+            if (now - lastDarkLogMs >= 2000L) {
+                lastDarkLogMs = now;
+                DiagnosticLog.camera("preview_dark", "max=" + luma.maxChannel + " bright=" + luma.bright
+                    + "/" + luma.total + " view=" + describeSurface(view) + " fullFrame=" + useFullFrame
+                    + " override=" + (overrideView != null));
+            }
+            if (now - darkSinceMs >= DARK_BEFORE_PROBE_MS
+                    && now - lastProbeStartMs >= PROBE_COOLDOWN_MS
+                    && probeRunning.compareAndSet(false, true)) {
+                Handler target = probe;
+                if (target != null) {
+                    probeExecutor.execute(() -> runAlternateProbe(view));
+                } else {
+                    probeRunning.set(false);
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.w("WatchSync", "Watch7 preview luma check failed", e);
+        }
+    }
+
+    private void runAlternateProbe(SurfaceView blackView) {
+        try {
+            if (closed.get()) return;
+            List<SurfaceView> list = null;
+            try { list = candidates != null ? candidates.get() : null; }
+            catch (RuntimeException e) { Log.w("WatchSync", "Cannot list camera surfaces", e); }
+            int candidateCount = list == null ? 0 : list.size();
+            DiagnosticLog.camera("probe_start", "candidates=" + candidateCount
+                + " current=" + describeSurface(blackView));
+            if (!useFullFrame && blackView != null && isValidSource(blackView)) {
+                Luma full = probeSurfaceLuma(blackView);
+                if (full != null && full.usable()) {
+                    useFullFrame = true;
+                    keyRequested.set(true);
+                    DiagnosticLog.camera("probe_full_frame", "current surface bright with full copy, max=" + full.maxChannel);
+                    return;
+                }
+            }
+            if (list != null) {
+                int tried = 0;
+                for (SurfaceView candidate : list) {
+                    if (closed.get() || tried >= MAX_PROBE_CANDIDATES) break;
+                    if (candidate == null || candidate == blackView || candidate == overrideView) continue;
+                    if (!isValidSource(candidate)) continue;
+                    tried++;
+                    Luma luma = probeSurfaceLuma(candidate);
+                    DiagnosticLog.camera("probe_candidate", "max=" + (luma == null ? -1 : luma.maxChannel)
+                        + " bright=" + (luma == null ? -1 : luma.bright) + " view=" + describeSurface(candidate));
+                    if (luma != null && luma.usable()) {
+                        useFullFrame = false;
+                        overrideView = candidate;
+                        darkSinceMs = 0L;
+                        interruptionSeen.set(true);
+                        keyRequested.set(true);
+                        DiagnosticLog.camera("surface_switch", describeSurface(blackView) + " -> "
+                            + describeSurface(candidate) + " max=" + luma.maxChannel);
+                        return;
+                    }
+                }
+            }
+            DiagnosticLog.camera("probe_exhausted", "no bright alternate SurfaceView found");
+        } catch (Throwable t) {
+            Log.w("WatchSync", "Watch7 alternate surface probe failed", t);
+            DiagnosticLog.cameraError("probe_failed", t instanceof Exception e ? e : new IOException(String.valueOf(t)));
+        } finally {
+            lastProbeStartMs = SystemClock.uptimeMillis();
+            probeRunning.set(false);
+        }
+    }
+
+    private Luma probeSurfaceLuma(SurfaceView view) {
+        Handler callbackHandler = probe;
+        if (callbackHandler == null) return null;
+        CountDownLatch latch = new CountDownLatch(1);
+        int[] status = {PixelCopy.ERROR_UNKNOWN};
+        Bitmap probeBitmap = Bitmap.createBitmap(PROBE_BITMAP_SIZE, PROBE_BITMAP_SIZE, Bitmap.Config.ARGB_8888);
+        try {
+            PixelCopy.request(view.getHolder().getSurface(), null, probeBitmap, result -> {
+                status[0] = result;
+                latch.countDown();
+            }, callbackHandler);
+            latch.await(700, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (status[0] != PixelCopy.SUCCESS) return new Luma(-1, -1, 0);
+        return measureLuma(probeBitmap, 12);
+    }
+
     private void onPixelCopy(int result) {
         if (closed.get()) return;
         if (result == PixelCopy.SUCCESS && !paused) {
             readFailures.set(0);
+            checkPreviewLuma(lastSampledView);
             if (interruptionSeen.getAndSet(false)) keyRequested.set(true);
             try {
                 if (keyRequested.getAndSet(false) || sequence == 1 || sequence == 4) {
@@ -507,6 +740,9 @@ final class BluetoothCameraPreview {
         closeSocket(control);
         if (writerThread != null) writerThread.interrupt();
         samplerThread.quitSafely();
+        probeExecutor.shutdownNow();
+        probeThread.quitSafely();
+        overrideView = null;
         if (worker != null) worker.post(this::releaseEncoder);
         else releaseEncoder();
         main.post(() -> state.accept(phase));

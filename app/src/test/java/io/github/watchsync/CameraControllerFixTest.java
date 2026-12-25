@@ -96,6 +96,23 @@ public class CameraControllerFixTest {
             java.util.Arrays.copyOf(packet, CameraPreviewWire.HEADER_SIZE));
     }
 
+    @Test public void detectsDigitalBlackPreviewAndSortsCandidateAreas() {
+        assertEquals(0, BluetoothCameraPreview.maxColorChannel(0xFF000000));
+        assertEquals(0, BluetoothCameraPreview.maxColorChannel(0x00000000));
+        assertEquals(40, BluetoothCameraPreview.maxColorChannel(0xFF281005));
+        assertEquals(255, BluetoothCameraPreview.maxColorChannel(0x0AC800FF));
+
+        assertFalse(BluetoothCameraPreview.isPreviewLumaUsable(0, 0, 576));
+        assertFalse(BluetoothCameraPreview.isPreviewLumaUsable(4, 0, 576));
+        assertFalse(BluetoothCameraPreview.isPreviewLumaUsable(18, 2, 576));
+        assertTrue(BluetoothCameraPreview.isPreviewLumaUsable(40, 120, 576));
+        assertTrue(BluetoothCameraPreview.isPreviewLumaUsable(18, 12, 576));
+        assertFalse(BluetoothCameraPreview.isPreviewLumaUsable(30, 0, 0));
+
+        assertEquals(640 * 480L, CameraShutterBridge.areaOf(640, 480));
+        assertEquals(0L, CameraShutterBridge.areaOf(0, 100));
+    }
+
     @Test public void notificationNagSuppressionRequiresBothNonSamsungAndGrantedAccess() {
         assertTrue(PluginNotificationGuard.shouldSuppressNag(true, true));
         assertFalse(PluginNotificationGuard.shouldSuppressNag(true, false));
